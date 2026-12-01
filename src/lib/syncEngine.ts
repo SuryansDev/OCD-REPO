@@ -205,49 +205,76 @@ interface CFSolvedResult {
 }
 
 // ─── Codeforces: count unique solved problems ───────────────
-async function fetchCFSolved(handle: string, retries = 2): Promise<CFSolvedResult> {
+async function fetchCFSolved(handle: string, retries = 3): Promise<CFSolvedResult> {
   const h = cleanCodeforcesHandle(handle);
   if (!h) return { ok: false, count: 0 };
-  for (let attempt = 0; attempt <= retries; attempt++) {
-    try {
-      if (attempt > 0) {
-        await new Promise((r) => setTimeout(r, 500 * attempt));
-      }
-      const res = await scheduleCFCall(() =>
-        fetchWithTimeout(
-          `https://codeforces.com/api/user.status?handle=${encodeURIComponent(h)}&from=1&count=2500`,
-          { headers: DEFAULT_HEADERS, next: { revalidate: 0 } },
-          9000
-        )
-      );
-      if (!res.ok) continue;
-      const data = await res.json().catch(() => null);
-      if (data?.comment && data.comment.toLowerCase().includes('limit')) {
-        noteCFRateLimit();
-        continue;
-      }
-      if (data?.status !== 'OK' || !Array.isArray(data?.result)) {
-        return { ok: false, count: 0 };
-      }
-      const solved = new Set<string>();
-      data.result.forEach((sub: any) => {
-        if (sub.verdict === 'OK') {
-          const key =
-            sub.problem?.contestId && sub.problem?.index
-              ? `${sub.problem.contestId}-${sub.problem.index}`
-              : sub.problem?.name ||
-                (sub.problem?.problemsetName && sub.problem?.index
-                  ? `${sub.problem.problemsetName}-${sub.problem.index}`
-                  : null);
-          if (key) solved.add(key);
+
+  const PAGE_SIZE = 10000;
+  const MAX_PAGES = 20; // Safety ceiling: up to 200,000 submissions
+  const solved = new Set<string>();
+
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const from = page * PAGE_SIZE + 1;
+    let pageResult: any[] | null = null;
+    let terminalFailure = false;
+
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        if (attempt > 0) {
+          await new Promise((r) => setTimeout(r, 500 * attempt));
         }
-      });
+        const res = await scheduleCFCall(() =>
+          fetchWithTimeout(
+            `https://codeforces.com/api/user.status?handle=${encodeURIComponent(h)}&from=${from}&count=${PAGE_SIZE}`,
+            { headers: DEFAULT_HEADERS, next: { revalidate: 0 } },
+            15000
+          )
+        );
+        const data = await res.json().catch(() => null);
+        if (data?.comment && data.comment.toLowerCase().includes('limit')) {
+          noteCFRateLimit();
+          continue;
+        }
+        if (!res.ok) {
+          if (data?.status === 'FAILED') {
+            terminalFailure = true;
+            break;
+          }
+          continue;
+        }
+        if (data?.status !== 'OK' || !Array.isArray(data?.result)) {
+          terminalFailure = true;
+          break;
+        }
+        pageResult = data.result;
+        break;
+      } catch {
+        // retry on timeout/network error
+      }
+    }
+
+    if (terminalFailure || pageResult === null) {
+      return { ok: false, count: 0 };
+    }
+
+    for (const sub of pageResult) {
+      if (sub.verdict === 'OK') {
+        const key =
+          sub.problem?.contestId && sub.problem?.index
+            ? `${sub.problem.contestId}-${sub.problem.index}`
+            : sub.problem?.problemsetName && sub.problem?.index
+              ? `${sub.problem.problemsetName}-${sub.problem.index}`
+              : sub.problem?.name || null;
+        if (key) solved.add(key);
+      }
+    }
+
+    if (pageResult.length < PAGE_SIZE) {
       return { ok: true, count: solved.size };
-    } catch {
-      // retry on timeout/network error
     }
   }
-  return { ok: false, count: 0 };
+
+  return { ok: true, count: solved.size };
 }
 
 interface LCProfileResult {

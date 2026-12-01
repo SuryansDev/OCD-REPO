@@ -385,6 +385,40 @@ export default function ContestCalendarPage() {
     return keys[0] || null;
   }, [contestsByDate, todayKey, maxAllowedDateKey]);
 
+  const nextContestFallback = useMemo(() => {
+    if (selectedDateContests.length > 0) return null;
+
+    const sortedKeys = Array.from(contestsByDate.keys()).sort();
+    const nextFromAnchor =
+      selectedDate < todayKey
+        ? sortedKeys.find((k) => k >= todayKey)
+        : sortedKeys.find((k) => k > selectedDate);
+    const fallbackKey =
+      nextFromAnchor || sortedKeys.find((k) => k >= todayKey) || sortedKeys[0] || null;
+    if (!fallbackKey) return null;
+
+    const items = contestsByDate.get(fallbackKey) || [];
+    if (items.length === 0) return null;
+
+    const [y, m] = fallbackKey.split('-').map(Number);
+    const totalMonths = y && m ? y * 12 + (m - 1) : -1;
+    const isSelectableInGrid = totalMonths >= minTotalMonths && totalMonths <= maxTotalMonths;
+
+    return {
+      dateStr: fallbackKey,
+      contests: items,
+      isSelectableInGrid,
+      isAfterSelectedDate: fallbackKey > selectedDate,
+    };
+  }, [
+    selectedDateContests.length,
+    contestsByDate,
+    selectedDate,
+    todayKey,
+    minTotalMonths,
+    maxTotalMonths,
+  ]);
+
   const groupedAgendaSections = useMemo(() => {
     const live: UpcomingContest[] = [];
     const todayList: UpcomingContest[] = [];
@@ -877,6 +911,60 @@ export default function ContestCalendarPage() {
                     />
                   ))}
                 </div>
+              ) : nextContestFallback ? (
+                <div className="space-y-3.5">
+                  <div className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-surface-50 dark:bg-surface-850 border border-surface-200/80 dark:border-surface-800 text-xs text-surface-600 dark:text-surface-400">
+                    <CalendarIcon className="w-4 h-4 text-surface-400 dark:text-surface-500 shrink-0" />
+                    <span>
+                      No contests scheduled {selectedDate === todayKey ? 'today' : 'on this day'}.
+                    </span>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-brand-600 dark:text-brand-400">
+                          {selectedDate >= todayKey && nextContestFallback.isAfterSelectedDate
+                            ? nextContestFallback.contests.length > 1
+                              ? 'Next Contests'
+                              : 'Next Contest'
+                            : nextContestFallback.contests.length > 1
+                            ? 'Next Upcoming Contests'
+                            : 'Next Upcoming Contest'}
+                        </span>
+                        <p className="text-xs font-semibold text-surface-700 dark:text-surface-200 truncate">
+                          {formatDateHeading(nextContestFallback.dateStr)}
+                          {nextContestFallback.dateStr === todayKey
+                            ? ' (Today)'
+                            : nextContestFallback.dateStr === tomorrowKey
+                            ? ' (Tomorrow)'
+                            : ''}
+                        </p>
+                      </div>
+                      {nextContestFallback.isSelectableInGrid && (
+                        <button
+                          type="button"
+                          onClick={() => selectDateAndSyncMonth(nextContestFallback.dateStr)}
+                          className="text-[11px] font-semibold text-brand-600 dark:text-brand-400 hover:underline shrink-0"
+                        >
+                          Focus day →
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="space-y-2.5">
+                      {nextContestFallback.contests.map((contest) => (
+                        <ContestCard
+                          key={contest.id}
+                          contest={contest}
+                          useIST={useIST}
+                          nowMs={nowMs}
+                          variant="compact"
+                        />
+                      ))}
+                    </div>
+                  </div>
+                </div>
               ) : (
                 <div className="py-10 px-4 rounded-xl bg-surface-50 dark:bg-surface-850 border border-dashed border-surface-200 dark:border-surface-700 text-center space-y-3">
                   <CalendarIcon className="w-7 h-7 mx-auto text-surface-300 dark:text-surface-600" />
@@ -887,16 +975,19 @@ export default function ContestCalendarPage() {
                     <p className="text-xs text-surface-500 dark:text-surface-400 mt-1">
                       {selectedPlatform !== 'all' || searchQuery
                         ? 'Try clearing your active filter.'
-                        : 'Select a day with events or jump ahead.'}
+                        : 'No upcoming contests were found right now.'}
                     </p>
                   </div>
-                  {nextAvailableContestDate && nextAvailableContestDate !== selectedDate && (
+                  {(selectedPlatform !== 'all' || searchQuery) && (
                     <button
                       type="button"
-                      onClick={() => selectDateAndSyncMonth(nextAvailableContestDate)}
+                      onClick={() => {
+                        setSelectedPlatform('all');
+                        setSearchQuery('');
+                      }}
                       className="btn-secondary py-1.5 px-3 text-xs"
                     >
-                      Jump to next contest
+                      Reset Filters
                     </button>
                   )}
                 </div>
