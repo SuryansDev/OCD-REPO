@@ -3,6 +3,7 @@ import { createServerClient } from '@supabase/ssr';
 import { cleanCodeforcesHandle, cleanLeetCodeHandle } from '@/lib/handles';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { syncSingleUserStats } from '@/lib/syncEngine';
+import { invalidateProfileAnalytics } from '@/lib/profileAnalyticsCache';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -82,7 +83,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: updateError?.message || 'Failed to update user profile' }, { status: 500 });
     }
 
-    // Immediately trigger on-demand sync for this user to refresh ratings and solved counts
+    // Invalidate cached analytics & immediately trigger on-demand sync for this user
+    invalidateProfileAnalytics(targetUserId);
     let syncResult = null;
     try {
       syncResult = await syncSingleUserStats(adminClient, targetUserId);
