@@ -29,7 +29,6 @@ export default function LeaderboardCard({ entries, latestContests, week, profile
   const board = useLeaderboard(entries, latestContests, profile?.id);
   const { tab, setTab, year, setYear, search, setSearch, total, myEntry, myRank } = board;
   const [showRatingColors] = useRatingColorPreference();
-  const isStaff = profile?.role === 'admin' || profile?.role === 'common_mentor';
   const lastSynced = Math.max(0, ...entries.map((e) => (e.synced_at ? Date.parse(e.synced_at) : 0)));
 
   return (
@@ -102,7 +101,7 @@ export default function LeaderboardCard({ entries, latestContests, week, profile
           onChange={(e) => {
             setSearch(e.target.value);
           }}
-          placeholder={isStaff ? 'Search participant by name or roll number…' : 'Search participant by name…'}
+          placeholder="Search participant by name or roll number…"
           className="input-field pl-9 pr-8 py-1.5 text-xs"
         />
         {search && (

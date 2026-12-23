@@ -206,7 +206,7 @@ function ProfileContent() {
 
     const profileIdToFetch = targetUserId || user.id;
 
-    // Other people's profiles come from the server, which leaves out contact details I may not see
+    // Other people's profiles come from the server, because the database only lets me read my own row
     const [{ data: loggedInProfile }, target] = await Promise.all([
       supabase.from('users').select('*').eq('id', user.id).single(),
       targetUserId && targetUserId !== user.id
@@ -1041,7 +1041,7 @@ function ProfileContent() {
                       </label>
                     </div>
                     <p className="text-xs sm:text-sm font-semibold text-surface-800 dark:text-surface-200 break-all">
-                      {profile?.email || 'Private'}
+                      {profile?.email}
                     </p>
                   </div>
 
@@ -1053,7 +1053,7 @@ function ProfileContent() {
                       </label>
                     </div>
                     <p className="text-xs sm:text-sm font-semibold text-surface-800 dark:text-surface-200 font-mono">
-                      {profile?.roll_number || (profile?.email ? '—' : 'Private')}
+                      {profile?.roll_number || '—'}
                     </p>
                   </div>
 
@@ -1343,7 +1343,7 @@ function ProfileContent() {
                     <div className="bg-surface-50 dark:bg-surface-850 rounded-xl p-3 border border-surface-100 dark:border-surface-800 flex items-center gap-3">
                       <Phone className="w-4 h-4 text-surface-400 shrink-0" />
                       <span className="text-sm font-semibold text-surface-800 dark:text-surface-200">
-                        {profile?.contact_number || (profile?.email ? 'Not provided' : 'Private')}
+                        {profile?.contact_number || 'Not provided'}
                       </span>
                     </div>
                   )}

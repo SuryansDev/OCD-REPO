@@ -7,7 +7,8 @@
 --
 -- What it closes:
 --   1. A student could change their own role / approval_status and become admin.
---   2. Anyone could read every student's email, phone and roll number.
+--   2. Anyone on the internet, even signed out, could read every student's
+--      email, phone and roll number. Approved members still see them in the app.
 --   3. Anyone could rewrite ratings and streaks, mark their own tasks as solved,
 --      schedule questions for a whole year, or add any student as their mentee.
 --
@@ -53,8 +54,8 @@ AS $$
 $$;
 
 -- ── 1. USERS: own row and admins only ───────────────────────
--- Everything that shows other people goes through the server, which returns
--- only the columns the viewer is allowed to see.
+-- Everything that shows other people goes through the server, which only
+-- answers approved members.
 CREATE POLICY "Users can view own profile"   ON public.users FOR SELECT TO authenticated USING (auth.uid() = id);
 CREATE POLICY "Admins can view all users"    ON public.users FOR SELECT TO authenticated USING (public.is_admin());
 CREATE POLICY "Users can insert own profile" ON public.users FOR INSERT TO authenticated WITH CHECK (auth.uid() = id);

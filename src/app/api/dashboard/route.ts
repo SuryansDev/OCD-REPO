@@ -9,9 +9,7 @@ export const revalidate = 0;
 /** How far back the list of tasks a mentor assigned goes. */
 const ASSIGNED_TASKS_DAYS = 180;
 
-// Mentors may contact their mentees. Everyone else only sees names and handles.
-const MENTEE_COLUMNS = 'id, full_name, email, year, branch, roll_number, cf_handle, lc_handle';
-const PUBLIC_COLUMNS = 'id, full_name, year, branch, cf_handle, lc_handle';
+const MEMBER_COLUMNS = 'id, full_name, email, year, branch, roll_number, cf_handle, lc_handle';
 
 function unwrap<T>({ data, error }: { data: T | null; error: { message: string } | null }): T {
   if (error) throw new Error(error.message);
@@ -42,12 +40,12 @@ export async function GET(request: NextRequest) {
       ),
       admin
         .from('mentorships')
-        .select(`mentee:users!mentorships_mentee_id_fkey(${MENTEE_COLUMNS})`)
+        .select(`mentee:users!mentorships_mentee_id_fkey(${MEMBER_COLUMNS})`)
         .eq('mentor_id', profile.id)
         .then(unwrap),
       admin
         .from('mentorships')
-        .select(`mentor:users!mentorships_mentor_id_fkey(${PUBLIC_COLUMNS})`)
+        .select(`mentor:users!mentorships_mentor_id_fkey(${MEMBER_COLUMNS})`)
         .eq('mentee_id', profile.id)
         .then(unwrap),
       fetchAllRows((from, to) =>
@@ -69,7 +67,7 @@ export async function GET(request: NextRequest) {
         .then(unwrap),
       admin
         .from('mentorship_requests')
-        .select(`id, mentee_id, mentor_id, status, created_at, mentee:users!mentorship_requests_mentee_id_fkey(${MENTEE_COLUMNS})`)
+        .select(`id, mentee_id, mentor_id, status, created_at, mentee:users!mentorship_requests_mentee_id_fkey(${MEMBER_COLUMNS})`)
         .eq('mentor_id', profile.id)
         .eq('status', 'pending')
         .order('created_at', { ascending: false })

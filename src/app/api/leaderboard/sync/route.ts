@@ -256,7 +256,6 @@ export async function GET(request: NextRequest) {
     }),
   ]);
 
-  // Classmates see names, years and handles. Emails and roll numbers are for staff only.
   const isStaff = isAdmin || isCommonMentor;
   const toPublicUser = (u: any) => ({
     id: u.id,
@@ -266,7 +265,8 @@ export async function GET(request: NextRequest) {
     cf_handle: u.cf_handle,
     lc_handle: u.lc_handle,
     role: u.role,
-    ...(isStaff ? { email: u.email, roll_number: u.roll_number } : {}),
+    email: u.email,
+    roll_number: u.roll_number,
   });
 
   // Combine every eligible user with their stats (or zeros if not yet synced)

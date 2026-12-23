@@ -1,20 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cleanCodeforcesHandle, cleanLeetCodeHandle } from '@/lib/handles';
 import { getViewer } from '@/lib/server/viewer';
-import { getVisibleProfile } from '@/lib/server/profileAccess';
 import { syncSingleUserStats } from '@/lib/syncEngine';
 import { invalidateProfileAnalytics } from '@/lib/profileAnalyticsCache';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
-// GET /api/users/profile?id=... — someone's profile, with contact details only for those allowed to see them
+// GET /api/users/profile?id=... — any member's profile, contact details included
 export async function GET(request: NextRequest) {
   const access = await getViewer(request);
   if ('denied' in access) return access.denied;
 
   const id = new URL(request.url).searchParams.get('id') || access.viewer.profile.id;
-  const user = await getVisibleProfile(access.viewer, id);
+  const { data: user, error } = await access.viewer.admin.from('users').select('*').eq('id', id).maybeSingle();
+  if (error) console.error('[Profile API] Could not read the profile:', error.message);
   if (!user) return NextResponse.json({ error: 'User profile not found' }, { status: 404 });
   return NextResponse.json({ user }, { headers: { 'Cache-Control': 'no-store' } });
 }

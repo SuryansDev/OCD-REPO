@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getViewer } from '@/lib/server/viewer';
-import { hidePrivateFields } from '@/lib/server/profileAccess';
 import { cleanCodeforcesHandle, cleanLeetCodeHandle } from '@/lib/handles';
 import { getTodayIST } from '@/lib/dateUtils';
 import { fetchAllUserStats } from '@/lib/syncEngine';
@@ -718,7 +717,7 @@ export async function GET(request: NextRequest) {
     }
 
     const payload: ProfileAnalyticsPayload = {
-      targetUser: canViewTaskDetails ? targetUser : hidePrivateFields(targetUser),
+      targetUser,
       statsSnapshot,
       viewerPermissions: {
         isOwnProfile,
