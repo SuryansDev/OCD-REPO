@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState, useRef } from 'react';
+import React, { useCallback, useMemo, useState, useRef } from 'react';
 import {
   buildSmoothSvgPath,
   computeRatingSeriesStats,
@@ -131,18 +131,18 @@ export default function RatingChart({
     };
   }, [allVisiblePoints]);
 
-  const toXPct = (pt: RatingPoint, idx: number, total: number): number => {
+  const toXPct = useCallback((pt: RatingPoint, idx: number, total: number): number => {
     if (maxTs > minTs) {
       return 2.5 + ((pt.timestampMs - minTs) / (maxTs - minTs)) * 95;
     }
     if (total <= 1) return 50;
     return 2.5 + (idx / (total - 1)) * 95;
-  };
+  }, [minTs, maxTs]);
 
-  const toYPct = (rating: number): number => {
+  const toYPct = useCallback((rating: number): number => {
     if (maxY === minY) return 50;
     return 8 + (1 - (rating - minY) / (maxY - minY)) * 84;
-  };
+  }, [minY, maxY]);
 
   const cfCoords = useMemo(
     () =>
@@ -152,7 +152,7 @@ export default function RatingChart({
         xPct: toXPct(pt, idx, filteredCF.length),
         yPct: toYPct(pt.newRating),
       })),
-    [filteredCF, minY, maxY, minTs, maxTs]
+    [filteredCF, toXPct, toYPct]
   );
 
   const lcCoords = useMemo(
@@ -163,7 +163,7 @@ export default function RatingChart({
         xPct: toXPct(pt, idx, filteredLC.length),
         yPct: toYPct(pt.newRating),
       })),
-    [filteredLC, minY, maxY, minTs, maxTs]
+    [filteredLC, toXPct, toYPct]
   );
 
   const cfPath = useMemo(() => buildSmoothSvgPath(cfCoords, 1000), [cfCoords]);
@@ -197,7 +197,7 @@ export default function RatingChart({
       const pct = toXPct(pt, idx, sorted.length);
       return { label, pct, pos, total: idxs.length };
     });
-  }, [allVisiblePoints, minTs, maxTs]);
+  }, [allVisiblePoints, minTs, maxTs, toXPct]);
 
   const handlePointerMove = (clientX: number, clientY: number) => {
     const el = plotRef.current;

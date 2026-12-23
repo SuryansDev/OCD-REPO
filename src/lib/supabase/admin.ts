@@ -12,6 +12,10 @@ export function createAdminSupabaseClient() {
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'placeholder';
 
+  if (!serviceRoleKey) {
+    console.error('[Supabase] SUPABASE_SERVICE_ROLE_KEY is not set: the server cannot read or update student data.');
+  }
+
   return createClient(supabaseUrl, serviceRoleKey || anonKey, {
     auth: {
       autoRefreshToken: false,

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { executeDailySync } from '@/lib/syncEngine';
+import { isCronRequest } from '@/lib/server/viewer';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 
 export const dynamic = 'force-dynamic';
@@ -12,21 +13,9 @@ const NO_STORE_HEADERS = {
 };
 
 async function handleCronSync(request: NextRequest) {
-  // Verify authorization via CRON_SECRET
-  const authHeader = request.headers.get('authorization');
-  const cronKeyHeader = request.headers.get('x-cron-secret') || request.headers.get('x-cron-key');
   const { searchParams } = new URL(request.url);
-  const cronParam = searchParams.get('cron_secret') || searchParams.get('key');
 
-  const expectedSecret = process.env.CRON_SECRET;
-  const isAuthorized = Boolean(
-    expectedSecret &&
-      (authHeader === `Bearer ${expectedSecret}` ||
-        cronKeyHeader === expectedSecret ||
-        cronParam === expectedSecret)
-  );
-
-  if (!isAuthorized) {
+  if (!isCronRequest(request)) {
     return NextResponse.json(
       { error: 'Unauthorized: Invalid or missing CRON_SECRET' },
       { status: 401, headers: NO_STORE_HEADERS }

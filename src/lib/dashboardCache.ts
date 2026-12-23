@@ -1,4 +1,10 @@
-import type { UserProfile, Task, ScheduledTask } from '@/lib/types';
+import type { UserProfile, Task, ScheduledTask, SheetSchedule } from '@/lib/types';
+
+export interface WeekInfo {
+  /** When this week's board resets. */
+  ends_at: string | null;
+  last_winners: { user_id: string; full_name: string; year: string | null; solved: number }[];
+}
 
 export interface DashboardCacheData {
   profile: UserProfile | null;
@@ -16,8 +22,29 @@ export interface DashboardCacheData {
     lc?: { title?: string; titleSlug?: string; startTime?: string; duration?: number };
     cf?: { id?: number; name?: string; relatedNames?: string[]; startTime?: string; totalContestParticipants?: number | null };
   };
+  week: WeekInfo | null;
+  sheets: SheetSchedule[];
   timestamp: number;
 }
+
+export type DashboardData = Omit<DashboardCacheData, 'timestamp'>;
+
+export const EMPTY_DASHBOARD: DashboardData = {
+  profile: null,
+  myTasks: [],
+  myMentees: [],
+  myMentors: [],
+  assignedTasks: [],
+  menteeAllTasks: [],
+  allUsers: [],
+  pendingRequests: [],
+  incomingRequests: [],
+  scheduledTasks: [],
+  leaderboardData: [],
+  latestContests: {},
+  week: null,
+  sheets: [],
+};
 
 let memoryCache: DashboardCacheData | null = null;
 const CACHE_KEY = 'ocd_dashboard_cache';
@@ -43,21 +70,7 @@ export function getDashboardCache(): DashboardCacheData | null {
 }
 
 export function setDashboardCache(data: Partial<DashboardCacheData>) {
-  const current = getDashboardCache() || {
-    profile: null,
-    myTasks: [],
-    myMentees: [],
-    myMentors: [],
-    assignedTasks: [],
-    menteeAllTasks: [],
-    allUsers: [],
-    pendingRequests: [],
-    incomingRequests: [],
-    scheduledTasks: [],
-    leaderboardData: [],
-    latestContests: {},
-    timestamp: Date.now(),
-  };
+  const current = getDashboardCache() || EMPTY_DASHBOARD;
 
   const updated: DashboardCacheData = {
     ...current,

@@ -206,9 +206,14 @@ function ProfileContent() {
 
     const profileIdToFetch = targetUserId || user.id;
 
-    const [{ data: loggedInProfile }, { data: targetProfile }] = await Promise.all([
+    // Other people's profiles come from the server, which leaves out contact details I may not see
+    const [{ data: loggedInProfile }, target] = await Promise.all([
       supabase.from('users').select('*').eq('id', user.id).single(),
-      supabase.from('users').select('*').eq('id', profileIdToFetch).single(),
+      targetUserId && targetUserId !== user.id
+        ? fetch(`/api/users/profile?id=${encodeURIComponent(targetUserId)}`, { cache: 'no-store' })
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null)
+        : null,
     ]);
 
     if (!loggedInProfile) {
@@ -217,7 +222,12 @@ function ProfileContent() {
     }
     setCurrentUser(loggedInProfile);
 
-    const activeProfile = targetProfile || loggedInProfile;
+    if (targetUserId && targetUserId !== user.id && !target?.user) {
+      toast.error('Profile Not Found', 'This profile could not be loaded, so you are seeing your own.');
+      router.replace('/profile');
+      return;
+    }
+    const activeProfile: UserProfile = target?.user || loggedInProfile;
     setProfile(activeProfile);
     setLcHandle(activeProfile.lc_handle || '');
     setCfHandle(activeProfile.cf_handle || '');
@@ -490,10 +500,10 @@ function ProfileContent() {
 
                 {/* Single Clean Metadata Line */}
                 <p className="text-xs text-surface-500 dark:text-surface-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                  <span className="truncate">{profile?.email}</span>
+                  {profile?.email && <span className="truncate">{profile.email}</span>}
                   {profile?.year && (
                     <>
-                      <span className="text-surface-300 dark:text-surface-700">·</span>
+                      {profile.email && <span className="text-surface-300 dark:text-surface-700">·</span>}
                       <span className="font-medium text-surface-700 dark:text-surface-300">
                         {profile.year === 'Alumni' ? 'Alumni' : `Year ${profile.year}`}
                       </span>
@@ -1031,7 +1041,7 @@ function ProfileContent() {
                       </label>
                     </div>
                     <p className="text-xs sm:text-sm font-semibold text-surface-800 dark:text-surface-200 break-all">
-                      {profile?.email}
+                      {profile?.email || 'Private'}
                     </p>
                   </div>
 
@@ -1043,7 +1053,7 @@ function ProfileContent() {
                       </label>
                     </div>
                     <p className="text-xs sm:text-sm font-semibold text-surface-800 dark:text-surface-200 font-mono">
-                      {profile?.roll_number || '—'}
+                      {profile?.roll_number || (profile?.email ? '—' : 'Private')}
                     </p>
                   </div>
 
@@ -1333,7 +1343,7 @@ function ProfileContent() {
                     <div className="bg-surface-50 dark:bg-surface-850 rounded-xl p-3 border border-surface-100 dark:border-surface-800 flex items-center gap-3">
                       <Phone className="w-4 h-4 text-surface-400 shrink-0" />
                       <span className="text-sm font-semibold text-surface-800 dark:text-surface-200">
-                        {profile?.contact_number || 'Not provided'}
+                        {profile?.contact_number || (profile?.email ? 'Not provided' : 'Private')}
                       </span>
                     </div>
                   )}

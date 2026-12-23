@@ -1,5 +1,5 @@
 import { getMsUntilNextMidnightIST, getTodayIST } from './dateUtils';
-import { executeDailySync, rollOutScheduledTasks, triggerDailySyncIfFirstVisitToday } from './syncEngine';
+import { executeDailySync, rollOutDueTasks, triggerDailySyncIfFirstVisitToday } from './syncEngine';
 import { createAdminSupabaseClient } from './supabase/admin';
 
 declare global {
@@ -24,7 +24,7 @@ export function initAutoRefreshScheduler() {
   // Immediately roll out any scheduled tasks that became due while the server was offline
   try {
     const adminClient = createAdminSupabaseClient();
-    rollOutScheduledTasks(adminClient)
+    rollOutDueTasks(adminClient)
       .then((res) => {
         if (res.rolledOutCount > 0) {
           console.log(

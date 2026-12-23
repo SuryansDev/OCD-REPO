@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createServerClient } from '@supabase/ssr';
-import { createAdminSupabaseClient } from '@/lib/supabase/admin';
+import { getViewer } from '@/lib/server/viewer';
+import { hidePrivateFields } from '@/lib/server/profileAccess';
 import { cleanCodeforcesHandle, cleanLeetCodeHandle } from '@/lib/handles';
 import { getTodayIST } from '@/lib/dateUtils';
 import { fetchAllUserStats } from '@/lib/syncEngine';
@@ -32,28 +32,6 @@ const DEFAULT_HEADERS = {
   'User-Agent':
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
 };
-
-function createRouteHandlerClient(request: NextRequest) {
-  const cookieStore = request.cookies;
-  return createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://placeholder.supabase.co',
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'placeholder',
-    {
-      cookies: {
-        getAll() {
-          return cookieStore.getAll();
-        },
-        setAll(cookiesToSet) {
-          try {
-            cookiesToSet.forEach(({ name, value }) => {
-              cookieStore.set(name, value);
-            });
-          } catch {}
-        },
-      },
-    }
-  );
-}
 
 async function fetchWithTimeout(url: string, init: RequestInit = {}, timeoutMs = 8000): Promise<Response> {
   const controller = new AbortController();
@@ -637,25 +615,16 @@ async function fetchUserTasksPaginated(adminClient: any, userId: string): Promis
 
 export async function GET(request: NextRequest) {
   try {
-    const supabase = createRouteHandlerClient(request);
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
-
-    if (authError || !user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const access = await getViewer(request);
+    if ('denied' in access) return access.denied;
+    const { profile: user, isAdmin, isCommonMentor, admin: adminClient } = access.viewer;
 
     const { searchParams } = new URL(request.url);
     const requestedUserId = searchParams.get('userId') || user.id;
     const forceRefresh = searchParams.get('refresh') === 'true';
 
-    const adminClient = createAdminSupabaseClient();
-
-    // Fetch viewer role + target user + target stats + target tasks + mentorships + leaderboard snapshot in parallel
+    // Fetch target user + target stats + target tasks + mentorships + leaderboard snapshot in parallel
     const [
-      viewerRes,
       targetRes,
       targetStatsRes,
       targetTasks,
@@ -664,7 +633,6 @@ export async function GET(request: NextRequest) {
       asMenteeRes,
       asMentorRes,
     ] = await Promise.all([
-      adminClient.from('users').select('id, role').eq('id', user.id).single(),
       adminClient.from('users').select('*').eq('id', requestedUserId).maybeSingle(),
       adminClient.from('user_stats').select('*').eq('user_id', requestedUserId).maybeSingle(),
       fetchUserTasksPaginated(adminClient, requestedUserId),
@@ -688,10 +656,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'User profile not found' }, { status: 404 });
     }
 
-    const viewerRole = viewerRes.data?.role || 'user';
     const isOwnProfile = targetUser.id === user.id;
-    const isAdmin = viewerRole === 'admin';
-    const isCommonMentor = viewerRole === 'common_mentor';
 
     const mentorsList: MentorshipMemberSummary[] = (asMenteeRes.data || [])
       .map((r: any) => r.mentor)
@@ -753,7 +718,7 @@ export async function GET(request: NextRequest) {
     }
 
     const payload: ProfileAnalyticsPayload = {
-      targetUser,
+      targetUser: canViewTaskDetails ? targetUser : hidePrivateFields(targetUser),
       statsSnapshot,
       viewerPermissions: {
         isOwnProfile,

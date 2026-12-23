@@ -1,53 +1,21 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createServerClient } from '@supabase/ssr';
 import { parseTaskLink } from '@/lib/taskParser';
 import { getTodayIST, getDateOffsetIST } from '@/lib/dateUtils';
-import { createAdminSupabaseClient } from '@/lib/supabase/admin';
+import { getViewer } from '@/lib/server/viewer';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
-function createRouteHandlerClient(request: NextRequest) {
-  const cookieStore = request.cookies;
-  return createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://placeholder.supabase.co',
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'placeholder',
-    {
-      cookies: {
-        getAll() { return cookieStore.getAll(); },
-        setAll(cookiesToSet) {
-          try {
-            cookiesToSet.forEach(({ name, value }) => {
-              cookieStore.set(name, value);
-            });
-          } catch (error) { }
-        },
-      },
-    }
-  );
-}
-
 // ─── GET /api/tasks/schedule — fetch mentor's pending scheduled tasks ───────
 export async function GET(request: NextRequest) {
-  const supabase = createRouteHandlerClient(request);
+  const access = await getViewer(request);
+  if ('denied' in access) return access.denied;
+  const { profile: user, admin: adminClient } = access.viewer;
 
-  const { data: { user }, error: authError } = await supabase.auth.getUser();
-  if (authError || !user) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-
-  // Fetch user role to determine viewing scope
-  const { data: userProfile } = await supabase
-    .from('users')
-    .select('role')
-    .eq('id', user.id)
-    .single();
-
-  const userRole = userProfile?.role || 'user';
+  const userRole = user.role || 'user';
   const isAdmin = userRole === 'admin';
   const isCommonMentor = userRole === 'common_mentor';
 
-  const adminClient = createAdminSupabaseClient();
 
   // If regular user (student), check if they have any accepted mentees
   let isCohortMentor = false;
@@ -112,21 +80,11 @@ export async function GET(request: NextRequest) {
 
 // ─── POST /api/tasks/schedule — schedule a question up to 1 month ahead ──────
 export async function POST(request: NextRequest) {
-  const supabase = createRouteHandlerClient(request);
+  const access = await getViewer(request);
+  if ('denied' in access) return access.denied;
+  const { profile: user, admin: adminClient } = access.viewer;
 
-  const { data: { user }, error: authError } = await supabase.auth.getUser();
-  if (authError || !user) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-
-  // Fetch user profile to verify role
-  const { data: userProfile } = await supabase
-    .from('users')
-    .select('role')
-    .eq('id', user.id)
-    .single();
-
-  const userRole = userProfile?.role || 'user';
+  const userRole = user.role || 'user';
   const isCommonMentorOrAdmin = userRole === 'common_mentor' || userRole === 'admin';
 
   const body = await request.json().catch(() => ({}));
@@ -155,7 +113,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    let studentQuery = supabase
+    let studentQuery = adminClient
       .from('users')
       .select('id')
       .neq('role', 'admin')
@@ -175,7 +133,7 @@ export async function POST(request: NextRequest) {
     targetStudentIds = students.map((s) => s.id);
   } else {
     // Standard mentor cohort
-    const { data: mentorships, error: msError } = await supabase
+    const { data: mentorships, error: msError } = await adminClient
       .from('mentorships')
       .select('mentee_id')
       .eq('mentor_id', user.id);
@@ -209,7 +167,6 @@ export async function POST(request: NextRequest) {
   // Case 1: Target date is today -> roll out immediately into tasks table
   if (targetDate === todayIST) {
     const uniqueStudentIds = Array.from(new Set(targetStudentIds)).filter(Boolean);
-    const adminClient = createAdminSupabaseClient();
 
     const recipientLabel = normalizedTargetYear
       ? (normalizedTargetYear === 'all' ? 'all years' : `Year ${normalizedTargetYear}`)
@@ -266,7 +223,6 @@ export async function POST(request: NextRequest) {
   }
 
   // Case 2: Target date is in the future (within next 30 days) -> queue in scheduled_tasks table
-  const adminClient = createAdminSupabaseClient();
 
   // Check if an identical scheduled task is already queued for this date
   let dupQuery = adminClient
@@ -349,12 +305,9 @@ export async function POST(request: NextRequest) {
 
 // ─── DELETE /api/tasks/schedule — cancel an upcoming scheduled task ─────────
 export async function DELETE(request: NextRequest) {
-  const supabase = createRouteHandlerClient(request);
-
-  const { data: { user }, error: authError } = await supabase.auth.getUser();
-  if (authError || !user) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  const access = await getViewer(request);
+  if ('denied' in access) return access.denied;
+  const { profile: user, admin: adminClient } = access.viewer;
 
   const { searchParams } = new URL(request.url);
   const id = searchParams.get('id');
@@ -363,17 +316,10 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: 'Task ID is required' }, { status: 400 });
   }
 
-  const { data: userProfile } = await supabase
-    .from('users')
-    .select('role')
-    .eq('id', user.id)
-    .single();
-
-  const userRole = userProfile?.role || 'user';
+  const userRole = user.role || 'user';
   const isAdmin = userRole === 'admin';
   const isCommonMentor = userRole === 'common_mentor';
 
-  const adminClient = createAdminSupabaseClient();
 
   // First fetch the scheduled task to verify existence and check permissions
   const { data: task, error: fetchErr } = await adminClient

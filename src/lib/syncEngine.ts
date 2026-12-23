@@ -1,55 +1,20 @@
 import { cleanCodeforcesHandle, cleanLeetCodeHandle } from './handles';
 import type { PlatformSyncStatus } from './types';
-import { getDateOffsetIST, getTodayIST, stepDateString, toISTDateString } from './dateUtils';
+import { getDateOffsetIST, getTodayIST, toISTDateString } from './dateUtils';
+import { DEFAULT_HEADERS, fetchWithTimeout, noteCFRateLimit, resetCFPace, scheduleCFCall } from './platformFetch';
+import { addCodeforcesSubmission, createSolveIndex, leetCodeSolveIndex, type SolveIndex } from './solves';
+import { computeStreakMetricsFromDates } from './streaks';
+import { rollOutSheets } from './sheets';
+import { completeSolvedTasks } from './verification';
 import { createAdminSupabaseClient } from './supabase/admin';
+
+export { computeStreakMetricsFromDates };
 
 interface CFInfoResult {
   ok: boolean;
   status: PlatformSyncStatus;
   info?: any;
   errorMsg?: string;
-}
-
-const DEFAULT_HEADERS = {
-  'User-Agent':
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-};
-
-// ─── Fetch helper with strict socket timeout ────────────────
-async function fetchWithTimeout(url: string, init: RequestInit = {}, timeoutMs = 8000): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(url, {
-      ...init,
-      signal: controller.signal,
-    });
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-// ─── Disciplined Global Codeforces Request Pacer ────────────
-// Paces start times so Codeforces ~5 req/s IP cap isn't burst-violated while overlapping RTT.
-let cfQueueChain: Promise<any> = Promise.resolve();
-let cfLastStartMs = 0;
-let cfMinGapMs = 230;
-
-function scheduleCFCall<T>(fn: () => Promise<T>): Promise<T> {
-  const task = cfQueueChain.then(async () => {
-    const now = Date.now();
-    const waitMs = Math.max(0, cfLastStartMs + cfMinGapMs - now);
-    if (waitMs > 0) {
-      await new Promise((resolve) => setTimeout(resolve, waitMs));
-    }
-    cfLastStartMs = Date.now();
-  });
-  cfQueueChain = task.catch(() => {});
-  return task.then(fn);
-}
-
-function noteCFRateLimit() {
-  cfMinGapMs = Math.min(500, cfMinGapMs + 60);
 }
 
 // ─── Codeforces: fetch user info (rating) ───────────────────
@@ -202,6 +167,7 @@ async function fetchCFRating(handle: string, retries = 2) {
 interface CFSolvedResult {
   ok: boolean;
   count: number;
+  solves?: SolveIndex;
 }
 
 // ─── Codeforces: count unique solved problems ───────────────
@@ -212,6 +178,7 @@ async function fetchCFSolved(handle: string, retries = 3): Promise<CFSolvedResul
   const PAGE_SIZE = 10000;
   const MAX_PAGES = 20; // Safety ceiling: up to 200,000 submissions
   const solved = new Set<string>();
+  const solves = createSolveIndex();
 
   for (let page = 0; page < MAX_PAGES; page++) {
     const from = page * PAGE_SIZE + 1;
@@ -258,6 +225,7 @@ async function fetchCFSolved(handle: string, retries = 3): Promise<CFSolvedResul
     }
 
     for (const sub of pageResult) {
+      addCodeforcesSubmission(solves, sub);
       if (sub.verdict === 'OK') {
         const key =
           sub.problem?.contestId && sub.problem?.index
@@ -270,11 +238,11 @@ async function fetchCFSolved(handle: string, retries = 3): Promise<CFSolvedResul
     }
 
     if (pageResult.length < PAGE_SIZE) {
-      return { ok: true, count: solved.size };
+      return { ok: true, count: solved.size, solves };
     }
   }
 
-  return { ok: true, count: solved.size };
+  return { ok: true, count: solved.size, solves };
 }
 
 interface LCProfileResult {
@@ -282,6 +250,7 @@ interface LCProfileResult {
   status: PlatformSyncStatus;
   profile?: { totalSolved: number; rating?: number; globalRanking?: number };
   latestContest?: any;
+  solves?: SolveIndex;
   errorMsg?: string;
 }
 
@@ -317,6 +286,10 @@ async function fetchLCCombined(handle: string): Promise<LCProfileResult> {
                 rating
                 attendedContestsCount
                 globalRanking
+              }
+              recentAcSubmissionList(username: $username, limit: 20) {
+                titleSlug
+                timestamp
               }
               userContestRankingHistory(username: $username) {
                 attended
@@ -365,6 +338,7 @@ async function fetchLCCombined(handle: string): Promise<LCProfileResult> {
       status: 'ok',
       profile: { totalSolved, rating: ranking?.rating, globalRanking: ranking?.globalRanking },
       latestContest,
+      solves: leetCodeSolveIndex(data.data.recentAcSubmissionList),
     };
   } catch (err: any) {
     return {
@@ -376,7 +350,17 @@ async function fetchLCCombined(handle: string): Promise<LCProfileResult> {
 }
 
 // ─── Rollout Scheduled Tasks ────────────────────────────────
-export async function rollOutScheduledTasks(supabase: any, targetDateIST?: string) {
+export async function rollOutDueTasks(supabase: any, targetDateIST?: string) {
+  const scheduled = await rollOutScheduledTasks(supabase, targetDateIST);
+  const sheets = await rollOutSheets(supabase, targetDateIST);
+  return {
+    rolledOutCount: scheduled.rolledOutCount + sheets.rolledOutCount,
+    totalTasksCreated: scheduled.totalTasksCreated + sheets.totalTasksCreated,
+    errors: [...scheduled.errors, ...sheets.errors],
+  };
+}
+
+async function rollOutScheduledTasks(supabase: any, targetDateIST?: string) {
   if ((globalThis as any).__ocdRolloutRunning) {
     return { rolledOutCount: 0, totalTasksCreated: 0, errors: [] };
   }
@@ -563,71 +547,6 @@ export async function fetchAllUserStats(supabase: any): Promise<any[]> {
   return allRows;
 }
 
-// ─── Pure IST Streak Calculation ─────────────────────────────
-export function computeStreakMetricsFromDates(
-  completedDates: string[],
-  existingMaxStreak = 0,
-  existingLastSolveDate: string | null = null
-): {
-  current_streak: number;
-  max_streak: number;
-  last_solve_date: string | null;
-} {
-  const uniqueDates = Array.from(
-    new Set(completedDates.map((d) => toISTDateString(d)).filter(Boolean))
-  )
-    .sort()
-    .reverse();
-
-  if (uniqueDates.length === 0) {
-    return {
-      current_streak: 0,
-      max_streak: existingMaxStreak || 0,
-      last_solve_date: existingLastSolveDate,
-    };
-  }
-
-  const todayIST = getTodayIST();
-  const yesterdayIST = getDateOffsetIST(-1);
-
-  let currentStreak = 0;
-  let checkDate: string | null =
-    uniqueDates[0] === todayIST || uniqueDates[0] === yesterdayIST ? uniqueDates[0] : null;
-
-  if (checkDate) {
-    for (const d of uniqueDates) {
-      if (d === checkDate) {
-        currentStreak++;
-        checkDate = stepDateString(checkDate, -1);
-      } else if (d < checkDate) {
-        break;
-      }
-    }
-  }
-
-  // Also calculate longest consecutive streak in history (uniqueDates is sorted desc)
-  let bestHistoricalStreak = 0;
-  let run = 0;
-  let expectedDate: string | null = null;
-  for (const d of uniqueDates) {
-    if (expectedDate === null || d !== expectedDate) {
-      run = 1;
-    } else {
-      run++;
-    }
-    if (run > bestHistoricalStreak) {
-      bestHistoricalStreak = run;
-    }
-    expectedDate = stepDateString(d, -1);
-  }
-
-  return {
-    current_streak: currentStreak,
-    max_streak: Math.max(currentStreak, bestHistoricalStreak, existingMaxStreak || 0),
-    last_solve_date: uniqueDates[0],
-  };
-}
-
 // ─── Compute User Stats for a single user ────────────────────
 export async function computeUserStats(
   supabase: any,
@@ -668,6 +587,8 @@ export async function computeUserStats(
 
   const cfClean = cleanCodeforcesHandle(u.cf_handle);
   const lcClean = cleanLeetCodeHandle(u.lc_handle);
+  let cfSolves: SolveIndex | undefined;
+  let lcSolves: SolveIndex | undefined;
 
   // Run Codeforces and LeetCode concurrently for this user without mutating outer status bindings
   const cfTask = async (): Promise<{ status: PlatformSyncStatus; errorMsg: string | null }> => {
@@ -689,6 +610,7 @@ export async function computeUserStats(
         fetchCFSolved(cfClean),
       ]);
 
+      cfSolves = cfSolvedResult.solves;
       if (cfSolvedResult.ok) {
         statsPayload.cf_total_solved = cfSolvedResult.count;
       } else if (preloadedExistingStats?.cf_total_solved) {
@@ -723,6 +645,7 @@ export async function computeUserStats(
     }
 
     const lcResult = await fetchLCCombined(lcClean);
+    lcSolves = lcResult.solves;
 
     if (lcResult.ok && lcResult.profile) {
       statsPayload.lc_rating = lcResult.profile.rating || 0;
@@ -780,8 +703,21 @@ export async function computeUserStats(
     };
   }
 
+  // ── Complete pending tasks the student has already solved ──
+  // Uses the submissions downloaded above, so this costs no extra platform requests.
+  const newlyCompleted = await completeSolvedTasks(supabase, u.id, {
+    Codeforces: cfSolves,
+    LeetCode: lcSolves,
+  }).catch((err) => {
+    console.error(`[SyncEngine] Could not verify tasks of ${u.id}:`, err);
+    return [];
+  });
+
   // ── Streak calculation (IST timezone) ──
-  let completedDates = preloadedCompletedDates;
+  let completedDates = preloadedCompletedDates && [
+    ...preloadedCompletedDates,
+    ...newlyCompleted.map((t) => t.completed_at),
+  ];
   if (completedDates === undefined) {
     const { data: completedTasks } = await supabase
       .from('tasks')
@@ -1090,7 +1026,7 @@ export async function syncLeaderboardRankings(
     force?: boolean;
   }
 ) {
-  cfMinGapMs = 230;
+  resetCFPace();
   const { data: allUsers, error: usersError } = await supabase
     .from('users')
     .select('id, full_name, email, year, roll_number, cf_handle, lc_handle, approval_status, role')
@@ -1266,7 +1202,7 @@ export async function executeDailySync(options?: {
   console.log(`[AutoRefresh] Starting daily sync (date: ${targetDateIST}, source: ${source}, budget: ${maxExecutionMs}ms)...`);
 
   // Step 1: Roll out scheduled questions due today or earlier in IST
-  const rolloutResult = await rollOutScheduledTasks(supabase, targetDateIST);
+  const rolloutResult = await rollOutDueTasks(supabase, targetDateIST);
 
   // Step 2: Sync all IST streaks immediately + platform rankings within time budget
   const rankingsResult = await syncLeaderboardRankings(supabase, {

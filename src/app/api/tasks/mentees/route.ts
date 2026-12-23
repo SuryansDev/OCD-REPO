@@ -1,32 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createServerClient } from '@supabase/ssr';
-import { createAdminSupabaseClient } from '@/lib/supabase/admin';
+import { getViewer } from '@/lib/server/viewer';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
-
-function createRouteHandlerClient(request: NextRequest) {
-  const cookieStore = request.cookies;
-
-  return createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://placeholder.supabase.co',
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'placeholder',
-    {
-      cookies: {
-        getAll() {
-          return cookieStore.getAll();
-        },
-        setAll(cookiesToSet) {
-          try {
-            cookiesToSet.forEach(({ name, value }) => {
-              cookieStore.set(name, value);
-            });
-          } catch (error) {}
-        },
-      },
-    }
-  );
-}
 
 /**
  * GET /api/tasks/mentees
@@ -36,14 +12,10 @@ function createRouteHandlerClient(request: NextRequest) {
  * a common mentor, or an administrator.
  */
 export async function GET(request: NextRequest) {
-  const supabase = createRouteHandlerClient(request);
-  const { data: { user }, error: authError } = await supabase.auth.getUser();
+  const access = await getViewer(request);
+  if ('denied' in access) return access.denied;
+  const { profile: user, admin: adminClient } = access.viewer;
 
-  if (authError || !user) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-
-  const adminClient = createAdminSupabaseClient();
 
   // Find all mentees of this mentor
   const { data: mentorships, error: mentorError } = await adminClient

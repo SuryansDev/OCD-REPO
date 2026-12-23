@@ -1,41 +1,29 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createServerClient } from '@supabase/ssr';
 import { cleanCodeforcesHandle, cleanLeetCodeHandle } from '@/lib/handles';
-import { createAdminSupabaseClient } from '@/lib/supabase/admin';
+import { getViewer } from '@/lib/server/viewer';
+import { getVisibleProfile } from '@/lib/server/profileAccess';
 import { syncSingleUserStats } from '@/lib/syncEngine';
 import { invalidateProfileAnalytics } from '@/lib/profileAnalyticsCache';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
-function createRouteHandlerClient(request: NextRequest) {
-  const cookieStore = request.cookies;
-  return createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://placeholder.supabase.co',
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'placeholder',
-    {
-      cookies: {
-        getAll() { return cookieStore.getAll(); },
-        setAll(cookiesToSet) {
-          try {
-            cookiesToSet.forEach(({ name, value }) => {
-              cookieStore.set(name, value);
-            });
-          } catch (error) { }
-        },
-      },
-    }
-  );
+// GET /api/users/profile?id=... — someone's profile, with contact details only for those allowed to see them
+export async function GET(request: NextRequest) {
+  const access = await getViewer(request);
+  if ('denied' in access) return access.denied;
+
+  const id = new URL(request.url).searchParams.get('id') || access.viewer.profile.id;
+  const user = await getVisibleProfile(access.viewer, id);
+  if (!user) return NextResponse.json({ error: 'User profile not found' }, { status: 404 });
+  return NextResponse.json({ user }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
 export async function POST(request: NextRequest) {
   try {
-    const supabase = createRouteHandlerClient(request);
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
-
-    if (authError || !user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const access = await getViewer(request);
+    if ('denied' in access) return access.denied;
+    const { profile: user, isAdmin, admin: adminClient } = access.viewer;
 
     const body = await request.json().catch(() => null);
     if (!body) {
@@ -45,13 +33,6 @@ export async function POST(request: NextRequest) {
     const targetUserId = body.userId || user.id;
 
     // Check permission: editing own profile OR admin
-    const { data: callerProfile } = await supabase
-      .from('users')
-      .select('role')
-      .eq('id', user.id)
-      .single();
-
-    const isAdmin = callerProfile?.role === 'admin';
     if (targetUserId !== user.id && !isAdmin) {
       return NextResponse.json({ error: 'Forbidden: Admin access required to alter other users' }, { status: 403 });
     }
@@ -61,8 +42,6 @@ export async function POST(request: NextRequest) {
     const cleanedContact = body.contact_number !== undefined
       ? (String(body.contact_number).trim() || null)
       : undefined;
-
-    const adminClient = createAdminSupabaseClient();
 
     const updatePayload: Record<string, any> = {
       lc_handle: cleanedLc,

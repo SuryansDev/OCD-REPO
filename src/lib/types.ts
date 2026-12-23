@@ -50,6 +50,27 @@ export interface ScheduledTask {
   };
 }
 
+export type SheetScheduleStatus = 'active' | 'paused' | 'completed' | 'cancelled';
+
+/** One rating of the CP-31 sheet, rolling out one question a day. */
+export interface SheetSchedule {
+  id: number;
+  mentor_id: string;
+  sheet: 'CP31';
+  rating: number;
+  /** '1'..'4', 'all', or null for the mentor's own cohort. */
+  target_year: string | null;
+  start_date: string;
+  /** Also the number of questions already rolled out. */
+  next_index: number;
+  last_rollout_date: string | null;
+  status: SheetScheduleStatus;
+  created_at: string;
+  mentor?: { id: string; full_name: string };
+  /** Whether the person looking may pause, resume or stop it. */
+  can_manage?: boolean;
+}
+
 export interface UserProfile {
   id: string;
   role: UserRole;

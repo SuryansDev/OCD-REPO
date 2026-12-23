@@ -1,4 +1,92 @@
 # Open Code Developers
-Basic Tracking
-basic changes
-changed
+
+Mentors assign competitive programming questions, students solve them on Codeforces and LeetCode, and the app verifies the solves, keeps streaks and ranks everyone.
+
+Next.js 14 (App Router), TypeScript, Tailwind and Supabase. Hosted on Vercel.
+
+## What it does
+
+- **Assignments.** Mentors assign to their own mentees. Common mentors and admins can assign to a whole year. Questions can be scheduled up to 30 days ahead.
+- **CP-31 sheets.** For admins and common mentors. Paste a CP-31 link in the assign form and pick ratings. Each rating hands out one of its 31 questions a day, in sheet order, until it runs out. Sheets can be paused, resumed or stopped. A rating that is running or paused can't be scheduled again by anyone, except for a different year.
+- **Verification.** Codeforces and LeetCode solves are found through their public APIs. CSES and YouTube tasks are ticked off by the student.
+- **Leaderboards.** Streak, this week, ratings, total solved and latest contests. The weekly board resets on Monday at 00:00 IST.
+- **Streak reminder emails.** Sent in the evening to students whose streak ends at midnight. An admin switches them on per year in `/admin`. All years start off.
+
+## Run it locally
+
+```bash
+npm install
+npm run dev
+```
+
+Create `.env.local` first. **Use a separate Supabase project for development.** Opening the dashboard hands out due questions and updates streaks, so a local server connected to the production database changes real data.
+
+| Variable | Needed | What it is |
+| --- | --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | yes | Supabase project URL |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | yes | Public key, used by the browser |
+| `SUPABASE_SERVICE_ROLE_KEY` | yes | Server-only key. It bypasses all access rules, so never expose it to the browser |
+| `CRON_SECRET` | production | Any long random string. Protects the `/api/cron/*` routes |
+| `NEXT_PUBLIC_APP_URL` | for emails | Public address, used for links in emails |
+| `SMTP_USER`, `SMTP_PASS` | for emails | Mail account. For Gmail, use an [app password](https://support.google.com/accounts/answer/185833) |
+| `SMTP_HOST`, `SMTP_PORT` | no | Default to `smtp.gmail.com` and `465` |
+| `EMAIL_FROM` | no | Defaults to `OCD <SMTP_USER>` |
+
+## Database
+
+For a new project, run these files from `supabase/` in the Supabase SQL editor, in this order:
+
+1. `schema.sql`
+2. `leaderboard_schema.sql`
+3. `google_auth_support.sql`
+4. `migration_common_mentor_and_target_year.sql`
+5. `fix_duplicate_tasks.sql`
+6. `add_cses_tasks.sql`
+7. `fix_mentorship_rls.sql`
+8. `add_profile_sync_diagnostics.sql`
+9. `add_sheets_and_reminders.sql`
+10. `security_hardening.sql`
+
+Then edit the email and password in `create_admin.sql` and run it to create the first admin. Don't commit the edited file.
+
+**Always run `security_hardening.sql` last**, and again after any other file that touches policies. The older `fix_*` and `migration_*` files loosen rules that it tightens. Deploy the app with `SUPABASE_SERVICE_ROLE_KEY` set before you run it.
+
+For an existing project, run only the files it doesn't have yet, then `security_hardening.sql`.
+
+## Scheduled jobs
+
+| Route | Vercel cron | GitHub Actions backup | Does |
+| --- | --- | --- | --- |
+| `/api/cron/sync` | 4:00 AM IST | 4:15 AM IST | Hands out due questions, verifies solves, updates streaks and ratings |
+| `/api/cron/reminders` | 8:00 PM IST | 8:45 PM IST | Emails students whose streak is at risk, in the years switched on |
+
+The backups need a `CRON_SECRET` repository secret, and `DEPLOYED_APP_URL` if the address differs from the default in `.github/workflows/`. Due questions are also handed out when anyone opens the dashboard, so a missed job delays nothing for long.
+
+## Scripts
+
+| Command | Does |
+| --- | --- |
+| `npm run dev` | Development server |
+| `npm run build`, `npm start` | Production build and server |
+| `npm test` | Unit tests for streaks, verification, sheets, the weekly board and reminders |
+| `npm run typecheck` | TypeScript |
+| `npm run lint` | ESLint |
+
+## Where things are
+
+| Path | What |
+| --- | --- |
+| `src/app/api/` | Routes. Each one checks who is asking with `getViewer` |
+| `src/components/dashboard/` | The dashboard. `useDashboard.ts` loads the data and holds the actions |
+| `src/lib/verification.ts`, `solves.ts` | Finding solves and matching them to tasks |
+| `src/lib/streaks.ts`, `weekly.ts` | Streak and weekly scoring rules |
+| `src/lib/sheets.ts`, `cp31Data.ts` | Sheet rollout and the question list |
+| `src/lib/syncEngine.ts` | The daily sync |
+| `src/lib/server/` | Server-only code: access checks, mail, the reminder job |
+
+## Rules worth knowing
+
+- A task counts from its **solve time** on or after the day it was assigned, not from when it was synced.
+- A problem solved before it was assigned completes the task but doesn't count on the weekly board.
+- Dates are IST everywhere.
+- LeetCode only shows a student's latest 20 accepted submissions. The app checks when the dashboard opens and once a day, so long gaps can miss a solve.

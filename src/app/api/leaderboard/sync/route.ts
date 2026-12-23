@@ -1,58 +1,26 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createServerClient } from '@supabase/ssr';
 import { cleanCodeforcesHandle, cleanLeetCodeHandle } from '@/lib/handles';
 import type { PlatformSyncStatus } from '@/lib/types';
 import {
   executeDailySync,
   fetchAllUserStats,
-  rollOutScheduledTasks,
+  rollOutDueTasks,
   syncAllUserStreaksIfStale,
   syncSingleUserStats,
   triggerDailySyncIfFirstVisitToday,
 } from '@/lib/syncEngine';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
+import { getTodayIST, stepDateString } from '@/lib/dateUtils';
+import { fetchAllRows } from '@/lib/fetchAllRows';
+import { getViewer, isCronRequest } from '@/lib/server/viewer';
+import { compareWeekly, computeWeeklyScores, getWeekStart, istMidnight } from '@/lib/weekly';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
-function createRouteHandlerClient(request: NextRequest) {
-  const cookieStore = request.cookies;
-  return createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://placeholder.supabase.co',
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'placeholder',
-    {
-      cookies: {
-        getAll() { return cookieStore.getAll(); },
-        setAll(cookiesToSet) {
-          try {
-            cookiesToSet.forEach(({ name, value }) => {
-              cookieStore.set(name, value);
-            });
-          } catch (error) { }
-        },
-      },
-    }
-  );
-}
-
 // ─── POST /api/leaderboard/sync ─────────────────────────────
 export async function POST(request: NextRequest) {
-  // Check authorization:
-  // 1. Cron secret header / param (automated invocation)
-  const authHeader = request.headers.get('authorization');
-  const cronKeyHeader = request.headers.get('x-cron-secret') || request.headers.get('x-cron-key');
   const { searchParams } = new URL(request.url);
-  const cronParam = searchParams.get('cron_secret') || searchParams.get('key');
-
-  const expectedSecret = process.env.CRON_SECRET;
-  const isCronAuthorized = Boolean(
-    expectedSecret && (
-      authHeader === `Bearer ${expectedSecret}` ||
-      cronKeyHeader === expectedSecret ||
-      cronParam === expectedSecret
-    )
-  );
-
   let supabaseClient;
   let source = 'cron';
   let targetUserId: string | null = null;
@@ -64,18 +32,12 @@ export async function POST(request: NextRequest) {
 
   targetUserId = requestBody?.userId || searchParams.get('userId');
 
-  if (isCronAuthorized) {
+  if (isCronRequest(request)) {
     supabaseClient = createAdminSupabaseClient();
   } else {
-    // 2. User authentication check
-    const supabase = createRouteHandlerClient(request);
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
-    if (authError || !user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
-    const { data: userRecord } = await supabase.from('users').select('role').eq('id', user.id).single();
-    const isAdmin = userRecord?.role === 'admin';
+    const access = await getViewer(request);
+    if ('denied' in access) return access.denied;
+    const { profile: user, isAdmin, admin } = access.viewer;
 
     // Single user sync allowed for own profile or admin; full daily sync requires admin
     if (targetUserId) {
@@ -88,7 +50,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    supabaseClient = createAdminSupabaseClient();
+    supabaseClient = admin;
     source = targetUserId ? 'single_user_sync' : 'admin_manual';
   }
 
@@ -206,20 +168,36 @@ async function getLatestContests() {
   return cachedLatestContests || { lc: null, cf: null };
 }
 
+// ─── This week's scores, and last week's winners ────────────
+async function getWeekly(adminClient: any) {
+  const weekStart = getWeekStart(getTodayIST());
+  const lastWeekStart = stepDateString(weekStart, -7);
+  const rows = await fetchAllRows((from, to) =>
+    adminClient
+      .from('tasks')
+      .select('assigned_to, platform, problem_slug_or_id, completed_at, created_at')
+      .eq('status', 'Completed')
+      .gte('completed_at', istMidnight(lastWeekStart).toISOString())
+      .order('id', { ascending: true })
+      .range(from, to)
+  );
+  return {
+    current: computeWeeklyScores(rows, weekStart),
+    last: computeWeeklyScores(rows, lastWeekStart),
+    endsAt: istMidnight(stepDateString(weekStart, 7)).toISOString(),
+  };
+}
+
 // ─── GET /api/leaderboard/sync — fetch leaderboard data ─────
 export async function GET(request: NextRequest) {
-  const supabase = createRouteHandlerClient(request);
-
-  const { data: { user }, error: authError } = await supabase.auth.getUser();
-  if (authError || !user) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-
-  const adminClient = createAdminSupabaseClient();
+  const access = await getViewer(request);
+  if ('denied' in access) return access.denied;
+  const { isAdmin, isCommonMentor, admin: adminClient } = access.viewer;
 
   // 1. Automatically roll out any scheduled tasks that became due today or earlier in IST
+  let rolledOut = 0;
   try {
-    await rollOutScheduledTasks(adminClient);
+    rolledOut = (await rollOutDueTasks(adminClient)).totalTasksCreated;
   } catch (err) {
     console.error('[Leaderboard API] Rollout check error:', err);
   }
@@ -270,44 +248,54 @@ export async function GET(request: NextRequest) {
     statsMap.set(s.user_id, s);
   });
 
-  // Combine every eligible user with their stats (or default 0 stats if not yet synced)
+  const [latestContests, weekly] = await Promise.all([
+    getLatestContests(),
+    getWeekly(adminClient).catch((err) => {
+      console.error('[Leaderboard API] Weekly scores error:', err);
+      return null;
+    }),
+  ]);
+
+  // Classmates see names, years and handles. Emails and roll numbers are for staff only.
+  const isStaff = isAdmin || isCommonMentor;
+  const toPublicUser = (u: any) => ({
+    id: u.id,
+    full_name: u.full_name,
+    year: u.year,
+    branch: u.branch,
+    cf_handle: u.cf_handle,
+    lc_handle: u.lc_handle,
+    role: u.role,
+    ...(isStaff ? { email: u.email, roll_number: u.roll_number } : {}),
+  });
+
+  // Combine every eligible user with their stats (or zeros if not yet synced)
   const activeStats = eligibleUsers.map((u: any) => {
-    const s = statsMap.get(u.id);
-    if (s) {
-      return {
-        ...s,
-        user: u,
-      };
-    }
-    return {
+    const { lc_error_msg, cf_error_msg, ...stats } = statsMap.get(u.id) || {
       user_id: u.id,
-      lc_rating: 0,
-      lc_total_solved: 0,
-      lc_latest_contest_name: null,
-      lc_latest_contest_rank: null,
-      lc_latest_contest_rating: null,
-      lc_latest_contest_solved: null,
-      lc_latest_contest_date: null,
-      cf_rating: 0,
-      cf_max_rating: 0,
-      cf_total_solved: 0,
-      cf_latest_contest_name: null,
-      cf_latest_contest_rank: null,
-      cf_latest_contest_rating: null,
-      cf_latest_contest_date: null,
       current_streak: 0,
       max_streak: 0,
-      last_solve_date: null,
       lc_status: 'unknown',
       cf_status: 'unknown',
       synced_at: null,
-      user: u,
+    };
+    return {
+      ...stats,
+      ...(isStaff ? { lc_error_msg, cf_error_msg } : {}),
+      week: weekly?.current.get(u.id) || null,
+      user: toPublicUser(u),
     };
   });
 
-  const latestContests = await getLatestContests();
+  const lastWeekWinners = eligibleUsers
+    .map((u: any) => ({ user_id: u.id, full_name: u.full_name, year: u.year, score: weekly?.last.get(u.id) }))
+    .filter((w) => w.score)
+    .sort((a, b) => compareWeekly(a.score, b.score))
+    .slice(0, 3)
+    .map(({ score, ...w }) => ({ ...w, solved: score!.solved }));
 
-  const issues = activeStats
+
+  const issues = !isStaff ? [] : activeStats
     .filter((s: any) => {
       const lcClean = cleanLeetCodeHandle(s.user?.lc_handle);
       const cfClean = cleanCodeforcesHandle(s.user?.cf_handle);
@@ -333,7 +321,10 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     stats: activeStats,
     issues,
+    // Tells the dashboard to fetch its tasks again: this visit handed out new ones
+    rolled_out: rolledOut,
     latest_contests: latestContests,
+    week: { ends_at: weekly?.endsAt || null, last_winners: lastWeekWinners },
   }, {
     headers: {
       'Cache-Control': 'no-cache, no-store, must-revalidate',

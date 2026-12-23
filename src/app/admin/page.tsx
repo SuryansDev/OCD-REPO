@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback, useMemo } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
+import EmailReminders from '@/components/admin/EmailReminders';
 import { toast } from '@/components/Toast';
 import type { UserProfile, ApprovalStatus, UserStats } from '@/lib/types';
 import { 
@@ -545,6 +546,8 @@ Please update your profile settings so your contest ratings and tasks can sync p
             </div>
           </div>
         </section>
+
+        <EmailReminders />
 
         {/* ─── SECTION 4: ALL USERS WITH CODING STATUS ─────────────────────── */}
         <section>

@@ -56,6 +56,10 @@ module.exports = {
         'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
         'confetti': 'confetti 1s ease-out forwards',
         'shimmer': 'shimmer 2s linear infinite',
+        'tick': 'tick 0.35s cubic-bezier(0.22, 1, 0.36, 1)',
+        'podium': 'podium 0.7s cubic-bezier(0.22, 1, 0.36, 1) both',
+        'medal': 'medal 0.7s cubic-bezier(0.34, 1.56, 0.64, 1) both',
+        'pop': 'pop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) both',
       },
       keyframes: {
         fadeIn: {
@@ -74,6 +78,22 @@ module.exports = {
           '0%': { transform: 'scale(0) rotate(0deg)', opacity: '1' },
           '50%': { transform: 'scale(1.2) rotate(180deg)', opacity: '1' },
           '100%': { transform: 'scale(1) rotate(360deg)', opacity: '1' },
+        },
+        tick: {
+          '0%': { transform: 'translateY(-60%)', opacity: '0' },
+          '100%': { transform: 'translateY(0)', opacity: '1' },
+        },
+        podium: {
+          '0%': { transform: 'scaleY(0)' },
+          '100%': { transform: 'scaleY(1)' },
+        },
+        medal: {
+          '0%, 30%': { transform: 'translateY(24px) scale(0)' },
+          '100%': { transform: 'translateY(0) scale(1)' },
+        },
+        pop: {
+          '0%': { transform: 'scale(0.7)', opacity: '0' },
+          '100%': { transform: 'scale(1)', opacity: '1' },
         },
         shimmer: {
           '0%': { backgroundPosition: '-200% 0' },

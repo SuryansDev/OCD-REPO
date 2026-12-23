@@ -1,4 +1,5 @@
 import type { Platform } from '@/lib/types';
+import { getCp31Problem } from '@/lib/cp31';
 import { extractCsesTaskId, getCsesTaskUrl, formatCsesTaskTitle } from '@/lib/cses';
 
 export interface ParsedTaskLink {
@@ -130,6 +131,9 @@ export function formatProblemTitle(slugOrId: string, platform: string): string {
     return `Video: ${cleanSlug}`;
   } else if (platform === 'CSES') {
     return formatCsesTaskTitle(cleanSlug);
+  } else if (platform === 'Codeforces') {
+    const sheetProblem = getCp31Problem(cleanSlug);
+    if (sheetProblem) return `${sheetProblem.title} (${sheetProblem.id})`;
   }
   return cleanSlug;
 }
