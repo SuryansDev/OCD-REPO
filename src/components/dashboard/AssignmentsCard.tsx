@@ -5,6 +5,7 @@ import { formatProblemTitle, getTaskLink } from '@/lib/taskParser';
 import type { Task } from '@/lib/types';
 import Pager from './Pager';
 import SheetTag from './SheetTag';
+import SegmentedControl from '@/components/motion/SegmentedControl';
 import { Loader2, CheckCircle, CheckCircle2, CircleDashed, Code2, Clock, X, ExternalLink, Check, Video, CheckSquare, Square, Search } from 'lucide-react';
 
 const TASKS_PER_PAGE = 10;
@@ -48,7 +49,7 @@ export default function AssignmentsCard({ tasks, completedCount, pendingCount, s
   const safePage = Math.min(Math.max(1, taskPage), totalPages);
   const paginatedTasks = filteredTasks.slice((safePage - 1) * TASKS_PER_PAGE, safePage * TASKS_PER_PAGE);
   return (
-    <div className="card p-6 overflow-hidden flex flex-col animate-fade-in" style={{ animationDelay: '0.1s' }}>
+    <div className="card card-in p-6 overflow-hidden flex flex-col" style={{ '--i': 2 } as React.CSSProperties}>
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-3">
           <div className="p-2.5 bg-brand-100 dark:bg-brand-950/80 rounded-xl text-brand-600 dark:text-brand-300 shadow-sm shadow-brand-500/10">
@@ -81,29 +82,22 @@ export default function AssignmentsCard({ tasks, completedCount, pendingCount, s
       {/* Filter & Search Bar for My Assignments */}
       {tasks.length > 0 && (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-4">
-          <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-surface-100/90 dark:bg-surface-850 border border-surface-200/80 dark:border-surface-800 self-start">
-            {([
+          <SegmentedControl
+            ariaLabel="Filter by status"
+            size="sm"
+            className="self-start"
+            activeClassName="text-brand-600 dark:text-white"
+            value={taskStatusFilter}
+            onChange={(key) => {
+              setTaskStatusFilter(key);
+              setTaskPage(1);
+            }}
+            items={[
               { key: 'all', label: `All (${tasks.length})` },
               { key: 'Pending', label: `Pending (${pendingCount})` },
               { key: 'Completed', label: `Solved (${completedCount})` },
-            ] as const).map((pill) => (
-              <button
-                key={pill.key}
-                type="button"
-                onClick={() => {
-                  setTaskStatusFilter(pill.key);
-                  setTaskPage(1);
-                }}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${
-                  taskStatusFilter === pill.key
-                    ? 'bg-white dark:bg-surface-800 text-brand-600 dark:text-brand-300 shadow-sm border border-surface-200/80 dark:border-surface-700'
-                    : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-200'
-                }`}
-              >
-                {pill.label}
-              </button>
-            ))}
-          </div>
+            ]}
+          />
 
           <div className="relative flex-1 sm:max-w-[200px]">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-surface-400" />
@@ -163,8 +157,8 @@ export default function AssignmentsCard({ tasks, completedCount, pendingCount, s
                   </td>
                 </tr>
               ) : (
-                paginatedTasks.map((task) => (
-                  <tr key={task.id} className="hover:bg-surface-50/90 dark:hover:bg-surface-850/75 transition-colors group">
+                paginatedTasks.map((task, i) => (
+                  <tr key={task.id} style={{ '--i': i } as React.CSSProperties} className="row-in hover:bg-surface-50/90 dark:hover:bg-surface-850/75 transition-colors group">
                     {/* Solved / Unsolved Icon / Checkbox */}
                     <td className="py-3 px-3 text-center">
                       {task.platform === 'YouTube' || task.platform === 'CSES' ? (

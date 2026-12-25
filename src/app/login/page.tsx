@@ -225,6 +225,25 @@ function LoginForm() {
   );
 }
 
+/** Same height as the form, so the page doesn't jump when it appears. */
+function FormSkeleton() {
+  return (
+    <div className="glass-card rounded-3xl p-8" aria-busy="true">
+      <div className="w-36 h-7 skeleton" />
+      <div className="w-56 h-5 mt-1 mb-6 skeleton" />
+      <div className="h-[46px] skeleton rounded-2xl" />
+      <div className="w-64 h-4 mx-auto mt-2 mb-6 skeleton" />
+      <div className="w-52 h-5 mx-auto my-6 skeleton" />
+      <div className="space-y-4">
+        <div className="h-[66px] skeleton" />
+        <div className="h-[66px] skeleton" />
+        <div className="h-10 skeleton" />
+      </div>
+      <div className="w-48 h-5 mx-auto mt-6 skeleton" />
+    </div>
+  );
+}
+
 export default function LoginPage() {
   return (
     <div className="min-h-screen flex items-center justify-center relative overflow-hidden py-12 px-4 bg-surface-50 dark:bg-surface-950 transition-colors duration-150">
@@ -251,7 +270,7 @@ export default function LoginPage() {
           </p>
         </div>
 
-        <Suspense fallback={<div className="glass-card rounded-3xl p-8 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-brand-600 dark:text-brand-400" /></div>}>
+        <Suspense fallback={<FormSkeleton />}>
           <LoginForm />
         </Suspense>
 

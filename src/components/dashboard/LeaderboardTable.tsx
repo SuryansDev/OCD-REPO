@@ -89,7 +89,7 @@ export default function LeaderboardTable({ board, viewerId, showRatingColors, la
                 </td>
               </tr>
             ) : (
-              rows.map(({ entry, rank }) => {
+              rows.map(({ entry, rank }, i) => {
                 const actualRank = rank - 1;
                 const isMe = entry.user_id === viewerId;
                 const tier = getLeaderboardTier(tab, entry);
@@ -98,8 +98,9 @@ export default function LeaderboardTable({ board, viewerId, showRatingColors, la
 
                 return (
                   <tr
-                    key={entry.user_id}
-                    className={`hover:bg-surface-50 dark:hover:bg-surface-850/60 transition-colors ${isMe ? 'bg-brand-50/50 dark:bg-brand-950/40 font-semibold' : ''}`}
+                    key={`${tab}-${entry.user_id}`}
+                    style={{ '--i': i } as React.CSSProperties}
+                    className={`row-in hover:bg-surface-50 dark:hover:bg-surface-850/60 transition-colors ${isMe ? 'bg-brand-50/50 dark:bg-brand-950/40 font-semibold' : ''}`}
                   >
                     <td className="py-2.5 px-3 text-center text-xs">
                       {actualRank === 0 ? '🥇' : actualRank === 1 ? '🥈' : actualRank === 2 ? '🥉' : (

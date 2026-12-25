@@ -4,11 +4,15 @@ import { useEffect, useState } from 'react';
 import { Sun, Moon } from 'lucide-react';
 import { useTheme } from '@/components/ThemeProvider';
 
+// True once the first toggle has mounted: later pages can draw theirs straight away
+let hydrated = false;
+
 export default function DarkModeToggle({ className = '' }: { className?: string }) {
   const { resolvedTheme, toggleTheme } = useTheme();
-  const [mounted, setMounted] = useState(false);
+  const [mounted, setMounted] = useState(hydrated);
 
   useEffect(() => {
+    hydrated = true;
     setMounted(true);
   }, []);
 

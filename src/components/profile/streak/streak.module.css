@@ -1,0 +1,477 @@
+/* ─── Flame ─── Only transforms and opacity move, so it costs next to nothing to keep running. */
+.flame {
+  position: relative;
+  flex-shrink: 0;
+  width: 30px;
+  height: 36px;
+}
+
+.flame svg {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.body,
+.core {
+  transform-box: view-box;
+  transform-origin: 50% 96%;
+}
+
+.lit::before {
+  content: '';
+  position: absolute;
+  inset: -10px -13px -14px;
+  background: radial-gradient(closest-side, rgba(249, 115, 22, 0.26), rgba(249, 115, 22, 0.08) 60%, transparent);
+  animation: glow 2.4s ease-in-out infinite alternate;
+}
+
+.lit .body {
+  animation: sway 2.4s ease-in-out infinite alternate;
+}
+
+.lit .core {
+  fill: #fef3c7;
+  animation: flicker 1.3s ease-in-out infinite alternate;
+}
+
+.low .body {
+  stroke: #ea7317;
+  fill: rgba(249, 115, 22, 0.12);
+}
+
+.low .core {
+  fill: #f97316;
+  animation: flicker 2.2s ease-in-out infinite alternate;
+}
+
+.out .body {
+  stroke: #94a3b8;
+}
+
+:global(html.dark) .out .body {
+  stroke: #64748b;
+}
+
+.out .core {
+  display: none;
+}
+
+@keyframes sway {
+  from {
+    transform: scale(1.02, 0.97) skewX(2deg);
+  }
+  50% {
+    transform: scale(0.98, 1.03) skewX(-0.5deg);
+  }
+  to {
+    transform: skewX(-2deg);
+  }
+}
+
+@keyframes flicker {
+  from {
+    transform: scale(1, 0.88);
+  }
+  to {
+    transform: scale(0.94, 1.08);
+  }
+}
+
+@keyframes glow {
+  from {
+    opacity: 0.6;
+  }
+}
+
+/* ─── Current streak against the best one ─── */
+.meter {
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--hairline);
+}
+
+/* Slides instead of stretching, which keeps its end round */
+.meter > span,
+.track > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  transform: translateX(calc((var(--share) - 1) * 100%));
+  transition: transform 700ms var(--ease-smooth), background-color 250ms ease;
+}
+
+.meter > span {
+  background: #f97316;
+}
+
+:global([data-waiting]) :is(.meter, .track) > span {
+  transform: translateX(-100%);
+}
+
+/* ─── Calendar ─── One hue per source. Even steps, checked against the panel in both themes. */
+.ocd {
+  --level-1: #f99c45;
+  --level-2: #ef6c12;
+  --level-3: #c2410c;
+  --level-4: #7c2508;
+  --bar: #ef6c12;
+}
+
+.combined {
+  --level-1: #9db0ff;
+  --level-2: #6480f8;
+  --level-3: #3d5be0;
+  --level-4: #1e3a8a;
+  --bar: #6480f8;
+}
+
+:global(html.dark) .ocd {
+  --level-1: #83350f;
+  --level-2: #c2470f;
+  --level-3: #f97316;
+  --level-4: #fdc48a;
+  --bar: #f97316;
+}
+
+:global(html.dark) .combined {
+  --level-1: #38499c;
+  --level-2: #4c6ef5;
+  --level-3: #8098ff;
+  --level-4: #c9d4ff;
+  --bar: #6480f8;
+}
+
+.calendar {
+  --level-0: #eceff6;
+  --ink: #12141f;
+  --muted: #64748b;
+  --labels: 18px;
+  --gutter: 16px;
+  --half: calc((100cqw - var(--gutter)) / 26);
+  /* One day, with the 3px of space after it */
+  --pitch: var(--half);
+}
+
+:global(html.dark) .calendar {
+  --level-0: #1f2232;
+  --ink: #ffffff;
+  --muted: #94a3b8;
+}
+
+@media (min-width: 640px) {
+  .calendar {
+    --gutter: 34px;
+    --year: calc((100cqw - var(--gutter)) / 52);
+    /* Larger squares for 6 months. The rest of the width is for the weekdays. */
+    --half: calc(var(--year) + 5.2px);
+  }
+
+  .calendar[data-range='52'] {
+    --pitch: var(--year);
+  }
+
+  /* Whole pixels, so that every square is the same */
+  @supports (width: round(down, 1.5px, 1px)) {
+    .calendar {
+      --half: round(down, calc(var(--year) + 5.2px), 1px);
+    }
+  }
+}
+
+/* The size of a day comes from the width of this box */
+.frame {
+  container-type: inline-size;
+  position: relative;
+  z-index: 1;
+}
+
+.frame {
+  display: flex;
+}
+
+.weekdays,
+.month,
+.weekdayRow,
+.byWeekdayTitle {
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--muted);
+}
+
+.weekdays {
+  flex: none;
+  width: var(--gutter);
+  animation: appear 300ms ease-out backwards;
+}
+
+.weekdays > div {
+  display: grid;
+  grid-template-rows: var(--labels) repeat(7, var(--pitch)) auto;
+}
+
+.weekdays > div + div {
+  margin-top: 12px;
+}
+
+.weekdays span {
+  align-self: center;
+}
+
+/* Centred on the squares, not on the space after them */
+.weekdays > div > span,
+.weekdayRow {
+  padding-bottom: 3px;
+}
+
+.field {
+  position: relative;
+  flex: none;
+  border-radius: 4px;
+  outline-offset: 5px;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.field:focus {
+  outline: none;
+}
+
+.field:focus-visible {
+  outline: 2px solid #5c7cfa;
+}
+
+/* Cuts off the older half, on the left */
+.window {
+  clip-path: inset(-4px -100vw -4px 0);
+}
+
+.strip {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(26, var(--pitch));
+  row-gap: 12px;
+  transform-origin: 0 0;
+}
+
+.week {
+  position: relative;
+  display: grid;
+  grid-template-rows: var(--labels) repeat(7, var(--pitch));
+}
+
+.month > span {
+  position: absolute;
+  left: 0;
+  top: 0;
+  white-space: nowrap;
+  animation: appear 350ms ease-out 80ms backwards;
+}
+
+.day {
+  width: calc(var(--pitch) - 3px);
+  height: calc(var(--pitch) - 3px);
+  border-radius: 3px;
+  background-color: var(--level-0);
+  transition: background-color 260ms ease calc(var(--w) * 5ms), opacity 180ms ease;
+  animation: day-in 300ms var(--ease-smooth) calc((var(--w) + var(--d)) * 11ms) backwards;
+}
+
+:global([data-waiting]) .day {
+  animation-play-state: paused;
+}
+
+.day:not([data-level]) {
+  visibility: hidden;
+}
+
+.swatch {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  background-color: var(--level-0);
+  transition: background-color 260ms ease;
+}
+
+.calendar [data-level='1'] {
+  background-color: var(--level-1);
+}
+.calendar [data-level='2'] {
+  background-color: var(--level-2);
+}
+.calendar [data-level='3'] {
+  background-color: var(--level-3);
+}
+.calendar [data-level='4'] {
+  background-color: var(--level-4);
+}
+
+.today {
+  outline: 1.5px solid var(--ink);
+  outline-offset: 1px;
+}
+
+.cursor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: 3px;
+  outline: 1.5px solid var(--muted);
+  outline-offset: 1px;
+  pointer-events: none;
+}
+
+.tip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 1;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.1), 0 8px 20px -6px rgba(15, 23, 42, 0.28);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  color: var(--muted);
+  pointer-events: none;
+  animation: appear 120ms ease-out;
+}
+
+:global(html.dark) .tip {
+  background: #262a3d;
+  color: #b6c0d1;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12), 0 10px 24px -6px rgba(0, 0, 0, 0.7);
+}
+
+.weekTotal,
+.byWeekday {
+  display: none;
+}
+
+/* Phones: the two halves of the year are stacked */
+@media (max-width: 639px) {
+  .calendar[data-range='26'] .week:nth-child(-n + 26) {
+    display: none;
+  }
+}
+
+@media (min-width: 640px) {
+  .phoneOnly {
+    display: none !important;
+  }
+
+  .strip {
+    grid-template-columns: repeat(52, var(--pitch));
+  }
+
+  .calendar[data-range='26'] .strip {
+    margin-left: calc(var(--pitch) * -26);
+  }
+
+  /* The year has smaller squares. The bars take the height that is left, so the panel never jumps. */
+  .calendar[data-range='52'] .weekTotal {
+    display: block;
+    height: calc((var(--half) - var(--pitch)) * 7 - 9px);
+    margin: 6px 0 3px;
+    overflow: hidden;
+    border-bottom: 1px solid var(--level-0);
+  }
+
+  .weekTotal > span {
+    display: block;
+    width: calc(var(--pitch) - 3px);
+    height: 100%;
+    border-radius: 2px 2px 0 0;
+    background: var(--bar);
+    opacity: 0.75;
+    transform: translateY(calc((1 - var(--share)) * 100%));
+    transition: transform 450ms var(--ease-smooth), background-color 260ms ease;
+  }
+
+  .weekdays .weekTotalLabel {
+    grid-row: 9;
+    align-self: end;
+    height: calc((var(--half) - var(--pitch)) * 7);
+    padding: calc((var(--half) - var(--pitch)) * 7 - 14px) 0 0;
+  }
+
+  .byWeekday {
+    display: block;
+    flex: 1;
+    min-width: 0;
+    margin-left: 28px;
+  }
+
+  .byWeekdayTitle {
+    height: var(--labels);
+  }
+
+  .weekdayRow {
+    display: grid;
+    grid-template-columns: 28px 1fr 30px;
+    align-items: center;
+    height: var(--pitch);
+  }
+
+  .weekdayRow dd:last-child {
+    font-size: 12px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .weekdayRow dt,
+  .weekdayRow dd {
+    transition: color 120ms ease;
+  }
+
+  .weekdayRow .top {
+    font-weight: 600;
+  }
+
+  .weekdayRow .top,
+  .weekdayRow[data-active] :is(dt, dd),
+  .weekdayRow:hover :is(dt, dd) {
+    color: var(--ink);
+  }
+
+  /* Pointing at a weekday leaves only its days lit. The first child of a week is the month. */
+  .frame:has(.weekdayRow:nth-child(1):hover) .day:not(:nth-child(2)),
+  .frame:has(.weekdayRow:nth-child(2):hover) .day:not(:nth-child(3)),
+  .frame:has(.weekdayRow:nth-child(3):hover) .day:not(:nth-child(4)),
+  .frame:has(.weekdayRow:nth-child(4):hover) .day:not(:nth-child(5)),
+  .frame:has(.weekdayRow:nth-child(5):hover) .day:not(:nth-child(6)),
+  .frame:has(.weekdayRow:nth-child(6):hover) .day:not(:nth-child(7)),
+  .frame:has(.weekdayRow:nth-child(7):hover) .day:not(:nth-child(8)) {
+    opacity: 0.22;
+  }
+
+  .track {
+    height: 5px;
+    border-radius: 2.5px;
+    overflow: hidden;
+    background: var(--level-0);
+  }
+
+  .track > span {
+    background: var(--bar);
+  }
+}
+
+@keyframes day-in {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}

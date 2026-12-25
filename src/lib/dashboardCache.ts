@@ -1,3 +1,4 @@
+import { clearPageCache } from '@/lib/pageCache';
 import type { UserProfile, Task, ScheduledTask, SheetSchedule } from '@/lib/types';
 
 export interface WeekInfo {
@@ -102,6 +103,7 @@ export function updateCachedProfile(updatedProfile: Partial<UserProfile>) {
 
 export function clearDashboardCache() {
   memoryCache = null;
+  clearPageCache();
   if (typeof window !== 'undefined') {
     try {
       sessionStorage.removeItem(CACHE_KEY);

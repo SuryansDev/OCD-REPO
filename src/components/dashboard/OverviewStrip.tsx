@@ -1,5 +1,6 @@
 'use client';
 
+import CountUp from '@/components/motion/CountUp';
 import type { UserProfile } from '@/lib/types';
 import { Loader2, CheckCircle2, Clock, Flame, Users, Sparkles } from 'lucide-react';
 
@@ -14,9 +15,11 @@ export default function OverviewStrip({ profile, taskCount, completedCount, pend
   syncing: boolean;
   onSync: () => void;
 }) {
+  const completionRate = taskCount > 0 ? Math.round((completedCount / taskCount) * 100) : 0;
+
   return (
-    <section className="animate-fade-in space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <section className="space-y-4">
+      <div className="fade-in flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-surface-900 dark:text-surface-100 tracking-tight flex items-center gap-2.5 flex-wrap">
             <span>Workspace Overview</span>
@@ -52,11 +55,11 @@ export default function OverviewStrip({ profile, taskCount, completedCount, pend
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="card p-4 flex items-center justify-between gap-3">
+        <div style={{ '--i': 0 } as React.CSSProperties} className="card card-in p-4 flex items-center justify-between gap-3">
           <div>
             <p className="text-[11px] font-bold uppercase tracking-wider text-surface-500 dark:text-surface-400">Pending</p>
             <p className={`text-2xl font-black mt-0.5 tabular-nums ${pendingCount === 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
-              {pendingCount}
+              <CountUp value={pendingCount} />
             </p>
             <p className="text-[11px] text-surface-500 dark:text-surface-400 mt-0.5">
               {pendingCount === 0 ? 'All caught up' : 'To solve'}
@@ -67,12 +70,12 @@ export default function OverviewStrip({ profile, taskCount, completedCount, pend
           </div>
         </div>
 
-        <div className="card p-4">
+        <div style={{ '--i': 1 } as React.CSSProperties} className="card card-in p-4">
           <div className="flex items-center justify-between gap-2">
             <div>
               <p className="text-[11px] font-bold uppercase tracking-wider text-surface-500 dark:text-surface-400">Completion</p>
               <p className="text-2xl font-black text-surface-900 dark:text-surface-100 mt-0.5 tabular-nums">
-                {taskCount > 0 ? `${Math.round((completedCount / taskCount) * 100)}%` : '—'}
+                {taskCount > 0 ? <CountUp value={completionRate} format={(n) => `${n}%`} /> : '—'}
               </p>
             </div>
             <span className="text-xs font-bold text-brand-600 dark:text-brand-400 tabular-nums">
@@ -81,17 +84,17 @@ export default function OverviewStrip({ profile, taskCount, completedCount, pend
           </div>
           <div className="w-full h-1.5 bg-surface-100 dark:bg-surface-800 rounded-full overflow-hidden mt-2.5">
             <div
-              className="h-full bg-gradient-to-r from-brand-500 to-emerald-500 rounded-full transition-all duration-500"
-              style={{ width: `${taskCount > 0 ? Math.round((completedCount / taskCount) * 100) : 0}%` }}
+              className="grow-x h-full bg-gradient-to-r from-brand-500 to-emerald-500 rounded-full transition-[width] duration-700 ease-smooth"
+              style={{ width: `${completionRate}%` }}
             />
           </div>
         </div>
 
-        <div className="card p-4 flex items-center justify-between gap-3">
+        <div style={{ '--i': 2 } as React.CSSProperties} className="card card-in p-4 flex items-center justify-between gap-3">
           <div>
             <p className="text-[11px] font-bold uppercase tracking-wider text-surface-500 dark:text-surface-400">Daily Streak</p>
             <p className="text-2xl font-black text-orange-600 dark:text-orange-400 mt-0.5 tabular-nums">
-              {streak ? (streak.current_streak || 0) : '—'}
+              {streak ? <CountUp value={streak.current_streak || 0} /> : '—'}
             </p>
             <p className="text-[11px] text-surface-500 dark:text-surface-400 mt-0.5 tabular-nums">
               Best: {streak ? (streak.max_streak || 0) : '—'} days
@@ -102,13 +105,13 @@ export default function OverviewStrip({ profile, taskCount, completedCount, pend
           </div>
         </div>
 
-        <div className="card p-4 flex items-center justify-between gap-3">
+        <div style={{ '--i': 3 } as React.CSSProperties} className="card card-in p-4 flex items-center justify-between gap-3">
           <div>
             <p className="text-[11px] font-bold uppercase tracking-wider text-surface-500 dark:text-surface-400">
               {menteeCount > 0 ? 'My Cohort' : 'Mentors'}
             </p>
             <p className="text-2xl font-black text-purple-600 dark:text-purple-400 mt-0.5 tabular-nums">
-              {menteeCount > 0 ? menteeCount : mentorCount}
+              <CountUp value={menteeCount > 0 ? menteeCount : mentorCount} />
             </p>
             <p className="text-[11px] text-surface-500 dark:text-surface-400 mt-0.5">
               {menteeCount > 0

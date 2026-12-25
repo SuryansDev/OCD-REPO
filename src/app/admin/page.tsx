@@ -4,6 +4,9 @@ import { useEffect, useState, useCallback, useMemo } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
+import SegmentedControl from '@/components/motion/SegmentedControl';
+import { useEntrance } from '@/components/motion/useEntrance';
+import { getPageCache, setPageCache } from '@/lib/pageCache';
 import EmailReminders from '@/components/admin/EmailReminders';
 import { toast } from '@/components/Toast';
 import type { UserProfile, ApprovalStatus, UserStats } from '@/lib/types';
@@ -17,11 +20,28 @@ import {
   CheckCircle2, RefreshCw, HelpCircle
 } from 'lucide-react';
 
+const FILTER_PILLS = {
+  all: 'bg-brand-600',
+  issues: 'bg-amber-500',
+  active: 'bg-emerald-600',
+  deactivated: 'bg-red-600',
+};
+
+interface LoadedMembers {
+  users: UserProfile[];
+  userStats: Record<string, UserStats>;
+}
+
 export default function AdminDashboard() {
+  // The list from the last visit stays on screen while it is loaded again
+  const [cached] = useState(() => getPageCache<LoadedMembers>('admin'));
   const [profile, setProfile] = useState<UserProfile | null>(null);
-  const [users, setUsers] = useState<UserProfile[]>([]);
-  const [userStats, setUserStats] = useState<Record<string, UserStats>>({});
-  const [loading, setLoading] = useState(true);
+  const [users, setUsers] = useState<UserProfile[]>(cached?.users ?? []);
+  const [userStats, setUserStats] = useState<Record<string, UserStats>>(cached?.userStats ?? {});
+  const [loading, setLoading] = useState(!cached);
+  // Moving every student up a year must never work from an old list
+  const [upToDate, setUpToDate] = useState(false);
+  const entrance = useEntrance(!loading);
   const [syncingRankings, setSyncingRankings] = useState(false);
   const [copiedUserId, setCopiedUserId] = useState<string | null>(null);
 
@@ -48,14 +68,18 @@ export default function AdminDashboard() {
 
     // Fetch all users
     const { data: allUsers } = await supabase.from('users').select('*').order('created_at', { ascending: false });
-    if (allUsers) setUsers(allUsers);
-    
+    if (allUsers) {
+      setUsers(allUsers);
+      setUpToDate(true);
+    }
+
     // Fetch user stats for coding profile health tracking
     const { data: stats } = await supabase.from('user_stats').select('*');
     if (stats) {
       const statsMap: Record<string, UserStats> = {};
       stats.forEach((s: any) => { statsMap[s.user_id] = s; });
       setUserStats(statsMap);
+      if (allUsers) setPageCache<LoadedMembers>('admin', { users: allUsers, userStats: statsMap });
     }
 
     setLoading(false);
@@ -142,21 +166,19 @@ Please update your profile settings so your contest ratings and tasks can sync p
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-surface-50 dark:bg-surface-950 transition-colors duration-150">
-        <div className="flex items-center gap-3 text-surface-400">
-          <Loader2 className="w-5 h-5 animate-spin" />
-          <span className="text-sm font-medium">Loading Admin Dashboard…</span>
-        </div>
+      <div className="min-h-screen bg-surface-50 dark:bg-surface-950 transition-colors duration-150">
+        <Navbar key="nav" />
+        <AdminSkeleton />
       </div>
     );
   }
 
   return (
     <div className="min-h-screen bg-surface-50 dark:bg-surface-950 pb-16 transition-colors duration-150">
-      <Navbar fullName={profile?.full_name || ''} role="admin" />
+      <Navbar key="nav" fullName={profile?.full_name} role="admin" />
 
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8">
-        <div className="mb-8 animate-fade-in flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <main key="page" className={`max-w-6xl mx-auto px-4 sm:px-6 py-8 ${entrance}`}>
+        <div className="mb-8 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-black text-surface-900 dark:text-surface-100 tracking-tight">Admin Dashboard</h1>
             <p className="text-surface-500 dark:text-surface-400 text-sm mt-1">Manage user approvals, coding profile health, mentorship cohorts, and rankings.</p>
@@ -174,7 +196,7 @@ Please update your profile settings so your contest ratings and tasks can sync p
 
         {/* ─── SECTION 1: PROFILES WITH API / PRIVACY ISSUES ───────────────── */}
         {issueUsers.length > 0 && (
-          <section className="mb-10 animate-fade-in">
+          <section className="mb-10">
             <div className="card border-amber-200 dark:border-amber-800/80 border-2 bg-gradient-to-br from-amber-50/70 via-white to-amber-50/40 dark:from-amber-950/40 dark:via-surface-900 dark:to-amber-950/20 p-6 shadow-sm">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 border-b border-amber-100 dark:border-amber-900/40 pb-4">
                 <div className="flex items-center gap-2.5">
@@ -538,6 +560,7 @@ Please update your profile settings so your contest ratings and tasks can sync p
                       toast.info('No Progression Needed', 'All active students are already in their appropriate academic year.');
                     }
                   }}
+                  disabled={!upToDate}
                   className="btn-primary whitespace-nowrap bg-amber-500 hover:bg-amber-600 shadow-amber-500/20 text-xs py-2"
                 >
                   Progress Academic Year
@@ -570,31 +593,20 @@ Please update your profile settings so your contest ratings and tasks can sync p
           </div>
 
           {/* Filter Tabs */}
-          <div className="flex items-center gap-2 mb-4 overflow-x-auto pb-1">
-            <button
-              onClick={() => setUserFilter('all')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${userFilter === 'all' ? 'bg-brand-600 text-white' : 'bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-300 hover:bg-surface-200 dark:hover:bg-surface-700'}`}
-            >
-              All ({otherUsers.length})
-            </button>
-            <button
-              onClick={() => setUserFilter('issues')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 ${userFilter === 'issues' ? 'bg-amber-500 text-white' : 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50 border border-amber-200 dark:border-amber-800'}`}
-            >
-              <AlertTriangle className="w-3.5 h-3.5" /> Issues ({issueUsers.length})
-            </button>
-            <button
-              onClick={() => setUserFilter('active')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${userFilter === 'active' ? 'bg-emerald-600 text-white' : 'bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-300 hover:bg-surface-200 dark:hover:bg-surface-700'}`}
-            >
-              Active ({otherUsers.filter(u => u.approval_status === 'approved').length})
-            </button>
-            <button
-              onClick={() => setUserFilter('deactivated')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${userFilter === 'deactivated' ? 'bg-red-600 text-white' : 'bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-300 hover:bg-surface-200 dark:hover:bg-surface-700'}`}
-            >
-              Deactivated ({otherUsers.filter(u => u.approval_status === 'rejected').length})
-            </button>
+          <div className="mb-4 overflow-x-auto scrollbar-none">
+            <SegmentedControl
+              ariaLabel="Filter members"
+              value={userFilter}
+              onChange={setUserFilter}
+              pillClassName={FILTER_PILLS[userFilter]}
+              activeClassName="text-white"
+              items={[
+                { key: 'all', label: `All (${otherUsers.length})` },
+                { key: 'issues', label: <><AlertTriangle className="w-3.5 h-3.5" /> Issues ({issueUsers.length})</> },
+                { key: 'active', label: `Active (${otherUsers.filter(u => u.approval_status === 'approved').length})` },
+                { key: 'deactivated', label: `Deactivated (${otherUsers.filter(u => u.approval_status === 'rejected').length})` },
+              ]}
+            />
           </div>
 
           <div className="card overflow-hidden">
@@ -771,6 +783,50 @@ Please update your profile settings so your contest ratings and tasks can sync p
           </div>
         </section>
       </main>
+    </div>
+  );
+}
+
+/** Same shapes and sizes as the real page. */
+function AdminSkeleton() {
+  return (
+    <main key="skeleton" className="page-in max-w-6xl mx-auto px-4 sm:px-6 py-8" aria-busy="true">
+      <div className="mb-8 flex items-center justify-between gap-4">
+        <div className="space-y-2.5">
+          <div className="w-52 h-7 skeleton" />
+          <div className="w-64 sm:w-96 h-4 skeleton" />
+        </div>
+        <div className="w-24 h-9 skeleton" />
+      </div>
+      <div className="w-48 h-6 mb-4 skeleton" />
+      <TableSkeleton rows={3} />
+      <div className="w-44 h-6 mt-12 mb-4 skeleton" />
+      <div className="grid md:grid-cols-2 gap-4">
+        {[0, 1].map((i) => (
+          <div key={i} className="card h-48 p-6 space-y-3">
+            <div className="w-56 h-5 skeleton" />
+            <div className="h-3.5 skeleton" />
+            <div className="w-3/4 h-3.5 skeleton" />
+          </div>
+        ))}
+      </div>
+      <div className="w-44 h-6 mt-12 mb-4 skeleton" />
+      <TableSkeleton rows={6} />
+    </main>
+  );
+}
+
+function TableSkeleton({ rows }: { rows: number }) {
+  return (
+    <div className="card overflow-hidden divide-y divide-surface-200 dark:divide-surface-800">
+      <div className="h-10 bg-surface-100 dark:bg-surface-800" />
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="h-[60px] px-4 flex items-center gap-6">
+          <div className="w-36 h-4 skeleton" />
+          <div className="hidden sm:block w-48 h-3.5 skeleton" />
+          <div className="ml-auto w-24 h-7 skeleton" />
+        </div>
+      ))}
     </div>
   );
 }

@@ -1,22 +1,22 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import type { Platform } from '@/lib/types';
 import {
   formatShortDateLabel,
+  type PlatformTaskBreakdown,
   type RecentProfileTask,
   type TaskAnalyticsSummary,
 } from '@/lib/profileAnalytics';
+import CountUp from '@/components/motion/CountUp';
+import InView from '@/components/motion/InView';
+import SegmentedControl from '@/components/motion/SegmentedControl';
 import PlatformLogo from '@/components/PlatformLogo';
-import {
-  CheckCircle2,
-  Clock,
-  ExternalLink,
-  ListChecks,
-  Lock,
-  ArrowRight,
-} from 'lucide-react';
+import CompletionRing from './skills/CompletionRing';
+import PanelHeader from './ui/PanelHeader';
+import Stat from './ui/Stat';
+import { ArrowRight, CheckCircle2, ChevronDown, Clock, ExternalLink, ListChecks, Lock } from 'lucide-react';
 
 interface TasksAnalyticsCardProps {
   tasks: TaskAnalyticsSummary;
@@ -25,282 +25,258 @@ interface TasksAnalyticsCardProps {
   isOwnProfile: boolean;
 }
 
-const PLATFORM_BAR_STYLES: Record<Platform, { bar: string; badge: string; label: string }> = {
-  LeetCode: {
-    bar: 'bg-amber-500',
-    badge: 'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/70',
-    label: 'LeetCode',
-  },
-  Codeforces: {
-    bar: 'bg-blue-500',
-    badge: 'bg-blue-50 text-blue-700 border-blue-200/80 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800/70',
-    label: 'Codeforces',
-  },
-  CSES: {
-    bar: 'bg-teal-500',
-    badge: 'bg-teal-50 text-teal-700 border-teal-200/80 dark:bg-teal-950/60 dark:text-teal-300 dark:border-teal-800/70',
-    label: 'CSES',
-  },
-  YouTube: {
-    bar: 'bg-rose-500',
-    badge: 'bg-red-50 text-red-700 border-red-200/80 dark:bg-red-950/60 dark:text-red-300 dark:border-red-800/70',
-    label: 'YouTube',
-  },
+type Filter = 'all' | 'Completed' | 'Pending';
+
+const PREVIEW_COUNT = 8;
+
+const PLATFORM_BAR: Record<Platform, { fill: string; track: string }> = {
+  LeetCode: { fill: 'bg-amber-500', track: 'bg-amber-500/[0.18]' },
+  Codeforces: { fill: 'bg-blue-500', track: 'bg-blue-500/[0.18]' },
+  CSES: { fill: 'bg-teal-500', track: 'bg-teal-500/[0.18]' },
+  YouTube: { fill: 'bg-red-500', track: 'bg-red-500/[0.18]' },
 };
 
-export default function TasksAnalyticsCard({
-  tasks,
-  recentTasks,
-  canViewTaskDetails,
-  isOwnProfile,
-}: TasksAnalyticsCardProps) {
-  const [filter, setFilter] = useState<'all' | 'Completed' | 'Pending'>('all');
+const HAIRLINE = 'border-surface-200/80 dark:border-surface-800';
+const TEXT_ACTION =
+  'inline-flex items-center gap-1.5 h-10 sm:h-8 text-[13px] font-medium text-brand-600 dark:text-brand-300 hover:text-brand-700 dark:hover:text-brand-200 transition-colors rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500';
 
-  const filteredTasks = useMemo(() => {
-    if (filter === 'all') return recentTasks;
-    return recentTasks.filter((t) => t.status === filter);
-  }, [recentTasks, filter]);
+const plus = (value: number) => (value > 0 ? `+${value}` : '0');
 
-  // SVG Donut math
-  const radius = 42;
-  const circumference = 2 * Math.PI * radius;
-  const strokeOffset =
-    circumference - (Math.min(100, Math.max(0, tasks.completionRate)) / 100) * circumference;
+function Summary({ tasks }: { tasks: TaskAnalyticsSummary }) {
+  const rows = [
+    { label: 'Completed', value: tasks.completedCount, swatch: 'bg-emerald-500' },
+    { label: 'Pending', value: tasks.pendingCount, swatch: 'bg-amber-500' },
+    { label: 'Assigned', value: tasks.totalAssigned, swatch: '' },
+  ];
+  const pace = [
+    { label: 'Today', value: tasks.completedToday },
+    { label: 'Last 7 days', value: tasks.completedLast7Days },
+    { label: 'Last 30 days', value: tasks.completedLast30Days },
+  ];
 
   return (
-    <div className="card p-6 animate-fade-in">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/70 text-emerald-600 dark:text-emerald-400 border border-emerald-200/80 dark:border-emerald-800/70">
-            <ListChecks className="w-5 h-5" />
-          </div>
-          <div>
-            <h2 className="text-lg font-bold text-surface-900 dark:text-surface-100">
-              Assigned Tasks &amp; Completion
-            </h2>
-            <p className="text-xs text-surface-500 dark:text-surface-400">
-              Mentor-assigned problems across LeetCode, Codeforces, CSES, and YouTube
-            </p>
-          </div>
-        </div>
+    <div>
+      <div className="flex items-center gap-5">
+        <CompletionRing
+          completed={tasks.completedCount}
+          total={tasks.totalAssigned}
+          percent={tasks.totalAssigned > 0 ? tasks.completionRate : null}
+        />
+        <dl className="flex-1 min-w-0">
+          {rows.map((row, i) => (
+            <div key={row.label} className={`flex items-center justify-between gap-3 h-9 text-[13px] ${i > 0 ? `border-t ${HAIRLINE}` : ''}`}>
+              <dt className="flex items-center gap-2 text-surface-600 dark:text-surface-400">
+                <span className={`w-2 h-2 rounded-full ${row.swatch}`} />
+                {row.label}
+              </dt>
+              <dd className="font-semibold text-surface-900 dark:text-white"><CountUp value={row.value} /></dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+      <dl className={`grid grid-cols-3 mt-4 pt-3 border-t ${HAIRLINE}`}>
+        {pace.map((item, i) => (
+          <Stat
+            key={item.label}
+            label={item.label}
+            value={<CountUp value={item.value} format={plus} />}
+            className={i > 0 ? `pl-4 border-l ${HAIRLINE}` : ''}
+          />
+        ))}
+      </dl>
+    </div>
+  );
+}
 
-        {isOwnProfile && (
-          <Link
-            href="/dashboard"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-600 dark:text-brand-400 hover:text-brand-700 dark:hover:text-brand-300 transition-colors self-start sm:self-auto"
-          >
-            Go to Assignments <ArrowRight className="w-3.5 h-3.5" />
-          </Link>
+function PlatformRow({ item, index }: { item: PlatformTaskBreakdown; index: number }) {
+  const bar = PLATFORM_BAR[item.platform];
+  const assigned = item.total > 0;
+  return (
+    <li className="group flex items-center gap-3">
+      <PlatformLogo platform={item.platform} framed className="w-7 h-7 shrink-0" />
+      <div className="flex-1 min-w-0">
+        <div className="flex items-baseline justify-between gap-3 text-[13px] leading-[18px]">
+          <p className="truncate">
+            <span className="font-medium text-surface-900 dark:text-surface-100">{item.platform}</span>{' '}
+            <span className="text-xs text-surface-500 dark:text-surface-400 tabular-nums ml-1">
+              {assigned ? item.pending > 0 && `${item.pending} pending` : 'None assigned'}
+            </span>
+          </p>
+          <p className="shrink-0 tabular-nums text-surface-500 dark:text-surface-400">
+            <span className="font-semibold text-surface-900 dark:text-white">{item.completed}</span> / {item.total}
+            <span className="inline-block w-10 text-right text-xs">
+              {assigned ? <>{item.completionRate}%<span className="sr-only"> completed</span></> : <span aria-hidden="true">—</span>}
+            </span>
+          </p>
+        </div>
+        <div className={`h-1 mt-1.5 rounded-full ${assigned ? bar.track : 'bg-surface-100 dark:bg-surface-800'}`}>
+          {assigned && item.completed > 0 && (
+            <div
+              className={`grow-x h-full rounded-full transition-[filter] group-hover:brightness-110 ${bar.fill}`}
+              style={{ width: `${item.completionRate}%`, ['--i' as string]: index + 2 }}
+            />
+          )}
+        </div>
+      </div>
+    </li>
+  );
+}
+
+function TaskRow({ task, index }: { task: RecentProfileTask; index: number }) {
+  const done = task.status === 'Completed';
+  return (
+    <li className={`rise flex border-b ${HAIRLINE}`} style={{ ['--i' as string]: Math.min(index, 8) * 0.4 }}>
+      <a
+        href={task.link}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="group flex-1 min-w-0 flex items-center gap-3 min-h-[46px] -mx-2 px-2 rounded-lg hover:bg-surface-100/70 dark:hover:bg-white/[0.035] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500"
+      >
+        <PlatformLogo platform={task.platform} framed className="w-7 h-7 shrink-0" />
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-1.5 text-[13px] leading-[18px] font-medium text-surface-900 dark:text-surface-100">
+            <span className="truncate" title={task.formattedTitle}>{task.formattedTitle}</span>
+            <ExternalLink aria-hidden="true" className="w-3 h-3 shrink-0 text-surface-400 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity" />
+          </span>
+          <span className="block text-xs leading-4 text-surface-500 dark:text-surface-400 tabular-nums truncate">
+            {done && task.completed_at
+              ? `Solved ${formatShortDateLabel(task.completed_at)}`
+              : `Assigned ${formatShortDateLabel(task.assigned_date)}`}
+            {/* The logo already says it where space is short */}
+            <span className="sr-only sm:not-sr-only sm:whitespace-nowrap md:sr-only lg:not-sr-only lg:whitespace-nowrap"> on {task.platform}</span>
+          </span>
+        </span>
+        <span
+          className={`inline-flex items-center gap-1.5 text-xs font-medium shrink-0 ${
+            done ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'
+          }`}
+        >
+          {done ? <CheckCircle2 aria-hidden="true" className="w-3.5 h-3.5" /> : <Clock aria-hidden="true" className="w-3.5 h-3.5" />}
+          {done ? 'Solved' : 'Pending'}
+        </span>
+      </a>
+    </li>
+  );
+}
+
+interface RecentAssignmentsProps {
+  tasks: RecentProfileTask[];
+  isOwnProfile: boolean;
+  expanded: boolean;
+  onExpand: (expanded: boolean) => void;
+}
+
+function RecentAssignments({ tasks, isOwnProfile, expanded, onExpand }: RecentAssignmentsProps) {
+  const [filter, setFilter] = useState<Filter>('all');
+
+  const filters = useMemo(() => {
+    const solved = tasks.filter((t) => t.status === 'Completed').length;
+    return [
+      { key: 'all' as const, label: `All ${tasks.length}` },
+      { key: 'Completed' as const, label: `Solved ${solved}` },
+      { key: 'Pending' as const, label: `Pending ${tasks.length - solved}` },
+    ];
+  }, [tasks]);
+
+  const matching = filter === 'all' ? tasks : tasks.filter((t) => t.status === filter);
+  const visible = expanded ? matching : matching.slice(0, PREVIEW_COUNT);
+  const canExpand = matching.length > PREVIEW_COUNT;
+
+  return (
+    <>
+      <PanelHeader title="Recent assignments" className="mb-3">
+        {tasks.length > 0 && (
+          <SegmentedControl items={filters} value={filter} onChange={setFilter} ariaLabel="Filter recent assignments" size="card" className="sm:-my-[5px]" />
         )}
-      </div>
+      </PanelHeader>
 
-      {/* Top Grid: Radial Donut + Velocity + Platform Breakdown */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-        {/* Donut + Velocity */}
-        <div className="lg:col-span-5 flex flex-col sm:flex-row lg:flex-col xl:flex-row items-center gap-5 p-4 rounded-2xl bg-surface-50 dark:bg-surface-850 border border-surface-200/80 dark:border-surface-800">
-          <div className="relative w-28 h-28 shrink-0 flex items-center justify-center">
-            <svg className="w-28 h-28 -rotate-90" viewBox="0 0 100 100">
-              <circle
-                cx="50"
-                cy="50"
-                r={radius}
-                fill="none"
-                strokeWidth="9"
-                className="stroke-surface-200 dark:stroke-surface-800"
-              />
-              <circle
-                cx="50"
-                cy="50"
-                r={radius}
-                fill="none"
-                strokeWidth="9"
-                strokeLinecap="round"
-                strokeDasharray={circumference}
-                strokeDashoffset={tasks.totalAssigned > 0 ? strokeOffset : circumference}
-                className="stroke-emerald-500 dark:stroke-emerald-400 transition-all duration-700"
-              />
-            </svg>
-            <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-              <span className="text-xl font-black text-surface-900 dark:text-surface-100 tabular-nums">
-                {tasks.totalAssigned > 0 ? `${tasks.completionRate}%` : '—'}
-              </span>
-              <span className="text-[10px] font-bold uppercase tracking-wider text-surface-400">
-                Done
-              </span>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2.5 w-full">
-            <div className="rounded-xl bg-white dark:bg-surface-900 border border-surface-200/70 dark:border-surface-800 p-2.5">
-              <div className="text-[10px] font-bold uppercase text-surface-400">Completed</div>
-              <div className="text-lg font-black text-emerald-600 dark:text-emerald-400 tabular-nums">
-                {tasks.completedCount}
-                <span className="text-xs font-medium text-surface-400 ml-1">
-                  / {tasks.totalAssigned}
-                </span>
-              </div>
-            </div>
-            <div className="rounded-xl bg-white dark:bg-surface-900 border border-surface-200/70 dark:border-surface-800 p-2.5">
-              <div className="text-[10px] font-bold uppercase text-surface-400">Pending</div>
-              <div
-                className={`text-lg font-black tabular-nums ${
-                  tasks.pendingCount === 0
-                    ? 'text-emerald-600 dark:text-emerald-400'
-                    : 'text-amber-600 dark:text-amber-400'
-                }`}
-              >
-                {tasks.pendingCount}
-              </div>
-            </div>
-            <div className="rounded-xl bg-white dark:bg-surface-900 border border-surface-200/70 dark:border-surface-800 p-2.5">
-              <div className="text-[10px] font-bold uppercase text-surface-400">Last 7 Days</div>
-              <div className="text-base font-black text-brand-600 dark:text-brand-400 tabular-nums">
-                +{tasks.completedLast7Days}
-              </div>
-            </div>
-            <div className="rounded-xl bg-white dark:bg-surface-900 border border-surface-200/70 dark:border-surface-800 p-2.5">
-              <div className="text-[10px] font-bold uppercase text-surface-400">Last 30 Days</div>
-              <div className="text-base font-black text-surface-900 dark:text-surface-100 tabular-nums">
-                +{tasks.completedLast30Days}
-              </div>
-            </div>
-          </div>
+      {matching.length === 0 ? (
+        <div key={filter} className="rise flex-1 flex flex-col items-center justify-center gap-3 py-10 text-center text-[13px] text-surface-500 dark:text-surface-400">
+          <ListChecks aria-hidden="true" className="w-5 h-5 text-surface-400" />
+          {tasks.length === 0 ? 'No assignments recorded yet.' : 'No tasks match the selected filter.'}
         </div>
+      ) : (
+        <ul
+          key={filter}
+          className={`flex-1 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-1 md:gap-x-8 content-start ${
+            // The rows share the height of the panel next to this one, and keep it when a filter leaves fewer
+            expanded ? '' : 'lg:content-stretch lg:[grid-template-rows:repeat(8,minmax(46px,1fr))]'
+          }`}
+        >
+          {visible.map((task, i) => (
+            <TaskRow key={task.id} task={task} index={i < PREVIEW_COUNT ? i : i - PREVIEW_COUNT} />
+          ))}
+        </ul>
+      )}
 
-        {/* Per-Platform Breakdown */}
-        <div className="lg:col-span-7 space-y-3">
-          <div className="text-xs font-bold uppercase tracking-wider text-surface-500 dark:text-surface-400">
-            By Platform
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {tasks.byPlatform.map((item) => {
-              const style = PLATFORM_BAR_STYLES[item.platform];
-              return (
-                <div
-                  key={item.platform}
-                  className="p-3.5 rounded-xl bg-surface-50 dark:bg-surface-850 border border-surface-200/80 dark:border-surface-800"
-                >
-                  <div className="flex items-center justify-between gap-2 mb-2">
-                    <div className="flex items-center gap-2">
-                      <PlatformLogo platform={item.platform} framed className="w-5 h-5" />
-                      <span className="text-xs font-bold text-surface-800 dark:text-surface-200">
-                        {style.label}
-                      </span>
-                    </div>
-                    <span className="text-xs font-bold text-surface-900 dark:text-surface-100 tabular-nums">
-                      {item.completed}
-                      <span className="text-surface-400 font-medium"> / {item.total}</span>
-                    </span>
-                  </div>
-                  <div className="w-full h-2 rounded-full bg-surface-200/80 dark:bg-surface-800 overflow-hidden">
-                    <div
-                      className={`h-full rounded-full transition-all duration-500 ${style.bar}`}
-                      style={{ width: `${item.total > 0 ? item.completionRate : 0}%` }}
-                    />
-                  </div>
-                  <div className="mt-1.5 flex items-center justify-between text-[11px] text-surface-500 dark:text-surface-400 tabular-nums">
-                    <span>{item.total > 0 ? `${item.completionRate}% completed` : 'None assigned'}</span>
-                    {item.pending > 0 && <span>{item.pending} pending</span>}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+      {(canExpand || isOwnProfile) && (
+        <div className="flex flex-wrap items-center justify-between gap-x-4 mt-2 -mb-2">
+          {canExpand && (
+            <button type="button" onClick={() => onExpand(!expanded)} aria-expanded={expanded} className={TEXT_ACTION}>
+              {expanded ? 'Show fewer' : `Show all ${matching.length}`}
+              <ChevronDown className={`w-4 h-4 transition-transform duration-300 ease-spring ${expanded ? 'rotate-180' : ''}`} />
+            </button>
+          )}
+          {isOwnProfile && (
+            <Link href="/dashboard" className={`group ml-auto ${TEXT_ACTION}`}>
+              Go to assignments
+              <ArrowRight className="w-4 h-4 transition-transform duration-300 group-hover:translate-x-0.5" />
+            </Link>
+          )}
         </div>
-      </div>
+      )}
+    </>
+  );
+}
 
-      {/* Recent Tasks List (Permission-gated) */}
-      <div className="mt-6 pt-5 border-t border-surface-200/80 dark:border-surface-800">
-        {!canViewTaskDetails ? (
-          <div className="rounded-xl bg-surface-50 dark:bg-surface-850 border border-surface-200/70 dark:border-surface-800 px-4 py-3 flex items-center gap-2.5 text-xs text-surface-500 dark:text-surface-400">
-            <Lock className="w-4 h-4 text-surface-400 shrink-0" />
-            <span>
+export default function TasksAnalyticsCard({ tasks, recentTasks, canViewTaskDetails, isOwnProfile }: TasksAnalyticsCardProps) {
+  const [expanded, setExpanded] = useState(false);
+
+  // Beside the list this panel is one column. Alone, or on a tablet, it has room for two.
+  const columns = canViewTaskDetails
+    ? 'md:grid-cols-2 md:gap-x-10 lg:grid-cols-1'
+    : 'md:grid-cols-2 md:gap-x-10';
+  const divider = canViewTaskDetails
+    ? 'pt-4 border-t md:pt-0 md:border-t-0 lg:pt-4 lg:border-t'
+    : 'pt-4 border-t md:pt-0 md:border-t-0';
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <InView
+        as="section"
+        className={`panel p-4 sm:p-5 flex flex-col ${canViewTaskDetails ? 'lg:col-span-5' : 'lg:col-span-12'} ${
+          // Next to the long list it stays in view instead of stretching
+          expanded ? 'lg:self-start lg:sticky lg:top-20' : ''
+        }`}
+      >
+        <PanelHeader
+          title="Assigned tasks"
+          sub={<span className="block text-balance">Mentor-assigned problems across LeetCode, Codeforces, CSES, and YouTube</span>}
+          className="mb-4"
+        />
+        <div className={`flex-1 grid content-between items-center gap-y-4 ${columns}`}>
+          <Summary tasks={tasks} />
+          <ul aria-label="Completion by platform" className={`space-y-3.5 ${HAIRLINE} ${divider}`}>
+            {tasks.byPlatform.map((item, i) => (
+              <PlatformRow key={item.platform} item={item} index={i} />
+            ))}
+          </ul>
+        </div>
+        {!canViewTaskDetails && (
+          <p className={`flex items-start gap-2 mt-4 pt-4 border-t text-[13px] leading-5 text-surface-500 dark:text-surface-400 ${HAIRLINE}`}>
+            <Lock className="w-4 h-4 shrink-0 mt-0.5" />
+            <span className="text-pretty">
               Individual task list is private to this member and their mentors. Aggregate completion counts are shown above.
             </span>
-          </div>
-        ) : (
-          <div>
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-3">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-surface-500 dark:text-surface-400">
-                Recent Assignments ({recentTasks.length})
-              </h3>
-              {recentTasks.length > 0 && (
-                <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-surface-100 dark:bg-surface-850 border border-surface-200 dark:border-surface-800 text-[11px] font-bold self-start sm:self-auto">
-                  {(['all', 'Completed', 'Pending'] as const).map((tab) => (
-                    <button
-                      key={tab}
-                      type="button"
-                      onClick={() => setFilter(tab)}
-                      className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
-                        filter === tab
-                          ? 'bg-white dark:bg-surface-800 text-brand-600 dark:text-brand-300 shadow-xs'
-                          : 'text-surface-500 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-200'
-                      }`}
-                    >
-                      {tab === 'all' ? 'All' : tab === 'Completed' ? 'Solved' : 'Pending'}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {filteredTasks.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-surface-200 dark:border-surface-800 py-6 text-center text-xs text-surface-500 dark:text-surface-400">
-                {recentTasks.length === 0
-                  ? 'No assignments recorded yet.'
-                  : 'No tasks match the selected filter.'}
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-72 overflow-y-auto pr-1">
-                {filteredTasks.slice(0, 12).map((task) => {
-                  const style = PLATFORM_BAR_STYLES[task.platform];
-                  const isDone = task.status === 'Completed';
-                  return (
-                    <a
-                      key={task.id}
-                      href={task.link}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="group flex items-center justify-between gap-3 p-3 rounded-xl bg-surface-50/80 dark:bg-surface-850/80 border border-surface-200/80 dark:border-surface-800 hover:border-brand-300 dark:hover:border-brand-700 transition-all"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5 mb-1">
-                          <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${style.badge}`}>
-                            {task.platform === 'LeetCode'
-                              ? 'LC'
-                              : task.platform === 'Codeforces'
-                                ? 'CF'
-                                : task.platform === 'YouTube'
-                                  ? 'YT'
-                                  : 'CSES'}
-                          </span>
-                          <span className="text-[11px] text-surface-400 tabular-nums">
-                            {formatShortDateLabel(isDone && task.completed_at ? task.completed_at : task.assigned_date)}
-                          </span>
-                        </div>
-                        <p className="text-xs font-semibold text-surface-900 dark:text-surface-100 group-hover:text-brand-600 dark:group-hover:text-brand-400 truncate flex items-center gap-1">
-                          <span className="truncate">{task.formattedTitle}</span>
-                          <ExternalLink className="w-3 h-3 opacity-0 group-hover:opacity-100 shrink-0 transition-opacity" />
-                        </p>
-                      </div>
-                      {isDone ? (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/70 shrink-0">
-                          <CheckCircle2 className="w-3 h-3" /> Solved
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/70 shrink-0">
-                          <Clock className="w-3 h-3" /> Pending
-                        </span>
-                      )}
-                    </a>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+          </p>
         )}
-      </div>
+      </InView>
+
+      {canViewTaskDetails && (
+        <InView as="section" className="panel p-4 sm:p-5 lg:col-span-7 flex flex-col">
+          <RecentAssignments tasks={recentTasks} isOwnProfile={isOwnProfile} expanded={expanded} onExpand={setExpanded} />
+        </InView>
+      )}
     </div>
   );
 }

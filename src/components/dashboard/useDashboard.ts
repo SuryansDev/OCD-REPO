@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useIsomorphicLayoutEffect } from '@/components/motion/useIsomorphicLayoutEffect';
 import { toast } from '@/components/Toast';
 import { EMPTY_DASHBOARD, getDashboardCache, setDashboardCache, type DashboardData } from '@/lib/dashboardCache';
 import { createClient } from '@/lib/supabase/client';
@@ -134,15 +135,18 @@ export function useDashboard() {
     return core;
   }, [loadCore, loadMenteeTasks, update]);
 
-  useEffect(() => {
-    let left = false;
-
+  // Before the first paint, so coming back never flashes the skeleton
+  useIsomorphicLayoutEffect(() => {
     const cached = getDashboardCache();
     if (cached?.profile) {
       latest.current = { ...EMPTY_DASHBOARD, ...cached };
       setData(latest.current);
       setLoading(false);
     }
+  }, []);
+
+  useEffect(() => {
+    let left = false;
 
     (async () => {
       const core = await refresh();

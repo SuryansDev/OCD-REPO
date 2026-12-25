@@ -1,0 +1,174 @@
+/* ─── Milestones: one row, or two columns on phones ─── */
+.milestones {
+  display: grid;
+  border-top: 1px solid var(--hairline);
+}
+
+@media (max-width: 767.98px) {
+  .milestones {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .milestones > * {
+    padding-block: 12px;
+  }
+
+  .milestones > :nth-child(even) {
+    padding-left: 16px;
+    border-left: 1px solid var(--hairline);
+  }
+
+  .milestones > :nth-child(n + 3) {
+    border-top: 1px solid var(--hairline);
+  }
+
+  .milestones > :last-child {
+    grid-column: 1 / -1;
+    padding-bottom: 0;
+  }
+}
+
+@media (min-width: 768px) {
+  .milestones {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr) repeat(2, minmax(0, 1fr)) minmax(0, 1.4fr);
+    padding-top: 16px;
+  }
+
+  .milestones > * {
+    padding-right: 8px;
+  }
+
+  .milestones > * + * {
+    padding-left: 12px;
+    border-left: 1px solid var(--hairline);
+  }
+}
+
+@media (min-width: 1024px) {
+  .milestones > * + * {
+    padding-left: 16px;
+  }
+}
+
+/* ─── Latest contest cards ─── */
+.latest {
+  isolation: isolate;
+}
+
+.glow {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(420px 170px at 40px -30px, var(--c), transparent 72%);
+  opacity: 0.1;
+}
+
+:global(html.dark) .glow {
+  opacity: 0.2;
+}
+
+.tile {
+  box-shadow:
+    0 0 0 1px rgba(15, 23, 42, 0.08),
+    0 6px 16px -6px var(--c);
+}
+
+@media (min-width: 768px) {
+  .latest {
+    display: grid;
+    grid-row: span 4;
+    grid-template-rows: subgrid;
+  }
+
+  .rest {
+    grid-row: span 3;
+  }
+}
+
+/* ─── Overview list: lines for the rounds still to come ─── */
+.emptyRows {
+  background: repeating-linear-gradient(to bottom, var(--hairline) 0 1px, transparent 1px 54px);
+  -webkit-mask-image: linear-gradient(to bottom, #000, transparent);
+  mask-image: linear-gradient(to bottom, #000, transparent);
+}
+
+/* ─── Log ─── */
+.row {
+  --from: 10px;
+  animation: row 280ms var(--ease-smooth) backwards;
+  animation-delay: calc(var(--n) * 18ms);
+}
+
+.back .row {
+  --from: -10px;
+}
+
+:global([data-waiting]) .row,
+:global([data-waiting]) .change {
+  animation-play-state: paused;
+}
+
+@keyframes row {
+  from {
+    opacity: 0;
+    transform: translateX(var(--from));
+  }
+}
+
+.logRow > td {
+  height: 42px;
+  padding-block: 0;
+  border-bottom: 1px solid var(--hairline);
+  transition: background-color 150ms ease-out;
+}
+
+.logRow:last-child > td {
+  border-bottom: 0;
+}
+
+.logRow:hover > td {
+  background-color: #f8f9fc;
+}
+
+:global(html.dark) .logRow:hover > td {
+  background-color: rgba(255, 255, 255, 0.03);
+}
+
+/* Rating change: grows out from the middle line, right for a gain and left for a loss */
+.change {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 2px;
+  animation: change 520ms var(--ease-smooth) backwards;
+  animation-delay: calc(var(--n) * 18ms + 120ms);
+}
+
+.gain {
+  left: 50%;
+  border-radius: 0 2px 2px 0;
+  background: #10b981;
+  transform-origin: left;
+}
+
+.loss {
+  right: 50%;
+  border-radius: 2px 0 0 2px;
+  background: #f43f5e;
+  transform-origin: right;
+}
+
+@keyframes change {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+/* Keeps the pager in place when the last page is short */
+@media (min-width: 768px) {
+  .fullPage {
+    min-height: calc(var(--rows) * 42px + 32px);
+  }
+}

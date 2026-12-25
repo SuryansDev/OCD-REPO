@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { useRouter } from 'next/navigation';
+import LogoLoader from '@/components/motion/LogoLoader';
 import { Code2, CheckCircle2, Loader2, ArrowRight, LogOut, ShieldCheck, AlertCircle } from 'lucide-react';
 import { cleanCodeforcesHandle, cleanLeetCodeHandle } from '@/lib/handles';
 import DarkModeToggle from '@/components/DarkModeToggle';
@@ -130,7 +131,7 @@ export default function OnboardingPage() {
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-surface-50 dark:bg-surface-950 transition-colors duration-150">
-        <Loader2 className="w-8 h-8 animate-spin text-brand-600 dark:text-brand-400" />
+        <LogoLoader label="Getting your account ready…" />
       </div>
     );
   }

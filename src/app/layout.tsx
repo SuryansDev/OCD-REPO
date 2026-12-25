@@ -1,5 +1,7 @@
+import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import './globals.css';
+import RouteProgress from '@/components/motion/RouteProgress';
 import { ToastProvider } from '@/components/Toast';
 import { ThemeProvider } from '@/components/ThemeProvider';
 
@@ -36,6 +38,9 @@ export default function RootLayout({
         />
       </head>
       <body className="min-h-screen bg-surface-50 text-surface-900 dark:bg-surface-950 dark:text-surface-100 antialiased transition-colors duration-150">
+        <Suspense>
+          <RouteProgress />
+        </Suspense>
         <ThemeProvider>
           {children}
           <ToastProvider />

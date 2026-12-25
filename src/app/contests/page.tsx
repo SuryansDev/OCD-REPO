@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import Navbar from '@/components/Navbar';
 import ContestCard from '@/components/ContestCard';
+import SegmentedControl from '@/components/motion/SegmentedControl';
+import { useEntrance } from '@/components/motion/useEntrance';
 import PlatformLogo from '@/components/PlatformLogo';
 import { toast } from '@/components/Toast';
 import type {
@@ -24,6 +26,7 @@ import {
   getDateKeyInZone,
 } from '@/lib/contestMeta';
 import { stepDateString } from '@/lib/dateUtils';
+import { getPageCache, setPageCache } from '@/lib/pageCache';
 import {
   AlertTriangle,
   Calendar as CalendarIcon,
@@ -55,6 +58,13 @@ const MONTH_NAMES = [
 
 const WEEKDAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
+const VIEW_MODES = [
+  { key: 'calendar', label: <><CalendarIcon className="w-3.5 h-3.5" /> Calendar</> },
+  { key: 'list', label: <><List className="w-3.5 h-3.5" /> List</> },
+] as const;
+
+type LoadedContests = Pick<ContestsApiResponse, 'contests' | 'platformStatuses' | 'fetchedAt'>;
+
 interface CalendarCell {
   dateStr: string;
   dayNum: number;
@@ -66,11 +76,14 @@ interface CalendarCell {
 }
 
 export default function ContestCalendarPage() {
+  // What this page showed last time stays on screen while it is loaded again
+  const [cached] = useState(() => getPageCache<LoadedContests>('contests'));
   const [profile, setProfile] = useState<UserProfile | null>(null);
-  const [contests, setContests] = useState<UpcomingContest[]>([]);
-  const [platformStatuses, setPlatformStatuses] = useState<PlatformFetchStatus[]>([]);
-  const [fetchedAt, setFetchedAt] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [contests, setContests] = useState<UpcomingContest[]>(cached?.contests ?? []);
+  const [platformStatuses, setPlatformStatuses] = useState<PlatformFetchStatus[]>(cached?.platformStatuses ?? []);
+  const [fetchedAt, setFetchedAt] = useState<string | null>(cached?.fetchedAt ?? null);
+  const [loading, setLoading] = useState(!cached);
+  const entrance = useEntrance(!loading);
   const [refreshing, setRefreshing] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
 
@@ -165,9 +178,15 @@ export default function ContestCalendarPage() {
           throw new Error(data.error || 'Failed to load upcoming contests');
         }
 
-        setContests(Array.isArray(data.contests) ? data.contests : []);
-        setPlatformStatuses(Array.isArray(data.platformStatuses) ? data.platformStatuses : []);
-        setFetchedAt(data.fetchedAt || null);
+        const loaded: LoadedContests = {
+          contests: Array.isArray(data.contests) ? data.contests : [],
+          platformStatuses: Array.isArray(data.platformStatuses) ? data.platformStatuses : [],
+          fetchedAt: data.fetchedAt,
+        };
+        setContests(loaded.contests);
+        setPlatformStatuses(loaded.platformStatuses);
+        setFetchedAt(loaded.fetchedAt || null);
+        setPageCache('contests', loaded);
 
         if (forceRefresh) {
           const failed = (data.platformStatuses || []).filter((s) => !s.ok);
@@ -495,29 +514,19 @@ export default function ContestCalendarPage() {
   if (loading) {
     return (
       <div className="min-h-screen bg-surface-50 dark:bg-surface-950 transition-colors duration-150">
-        <div className="h-16 border-b border-surface-200 dark:border-surface-800 bg-white/80 dark:bg-surface-900/80" />
-        <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-5">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="space-y-2">
-              <div className="w-52 h-7 skeleton" />
-              <div className="w-72 h-4 skeleton" />
-            </div>
-            <div className="w-64 h-10 skeleton" />
-          </div>
-          <div className="h-12 skeleton" />
-          <div className="h-[520px] skeleton" />
-        </main>
+        <Navbar key="nav" />
+        <CalendarSkeleton />
       </div>
     );
   }
 
   return (
     <div className="min-h-screen bg-surface-50 dark:bg-surface-950 pb-16 transition-colors duration-150">
-      <Navbar fullName={profile?.full_name || ''} role={(profile?.role || 'user') as any} />
+      <Navbar key="nav" fullName={profile?.full_name} role={profile?.role} />
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-7 space-y-5">
+      <main key="page" className={`max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-7 space-y-5 ${entrance}`}>
         {/* ─── HEADER ─────────────────────────────────────────────────────── */}
-        <header className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <header className="fade-in flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div>
             <div className="flex items-center gap-3 flex-wrap">
               <h1 className="text-2xl sm:text-3xl font-extrabold text-surface-900 dark:text-surface-100 tracking-tight">
@@ -545,32 +554,13 @@ export default function ContestCalendarPage() {
 
           {/* View + Timezone + Refresh Controls */}
           <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
-            <div className="inline-flex items-center p-1 rounded-xl bg-surface-100 dark:bg-surface-850 border border-surface-200 dark:border-surface-800 text-xs font-semibold">
-              <button
-                type="button"
-                onClick={() => setViewMode('calendar')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all ${
-                  viewMode === 'calendar'
-                    ? 'bg-white dark:bg-surface-800 text-brand-600 dark:text-brand-300 shadow-sm border border-surface-200/80 dark:border-surface-700'
-                    : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100'
-                }`}
-              >
-                <CalendarIcon className="w-3.5 h-3.5" />
-                Calendar
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('list')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all ${
-                  viewMode === 'list'
-                    ? 'bg-white dark:bg-surface-800 text-brand-600 dark:text-brand-300 shadow-sm border border-surface-200/80 dark:border-surface-700'
-                    : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100'
-                }`}
-              >
-                <List className="w-3.5 h-3.5" />
-                List
-              </button>
-            </div>
+            <SegmentedControl
+              ariaLabel="View"
+              items={VIEW_MODES}
+              value={viewMode}
+              onChange={setViewMode}
+              activeClassName="text-brand-600 dark:text-white"
+            />
 
             <button
               type="button"
@@ -596,7 +586,7 @@ export default function ContestCalendarPage() {
         </header>
 
         {/* ─── UNIFIED PLATFORM FILTER & SEARCH BAR ───────────────────────── */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="fade-in flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           {/* Platform Filter Pills with Official Logos */}
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -705,9 +695,9 @@ export default function ContestCalendarPage() {
 
         {/* ─── MAIN VIEW: CALENDAR OR LIST ────────────────────────────────── */}
         {viewMode === 'calendar' ? (
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+          <div key="calendar" className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
             {/* Hairline Calendar Grid */}
-            <div className="xl:col-span-8 bg-white dark:bg-surface-900 rounded-2xl border border-surface-200 dark:border-surface-800 shadow-sm overflow-hidden">
+            <div className="card-in xl:col-span-8 bg-white dark:bg-surface-900 rounded-2xl border border-surface-200 dark:border-surface-800 shadow-sm overflow-hidden">
               {/* Month Toolbar */}
               <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-surface-200 dark:border-surface-800">
                 <div className="flex items-center gap-3">
@@ -775,7 +765,7 @@ export default function ContestCalendarPage() {
 
               {/* 1px Hairline Cell Grid (cells must be 100% opaque so grid borders don't bleed through) */}
               <div className="grid grid-cols-7 gap-px bg-surface-200 dark:bg-surface-800">
-                {calendarDays.map((day) => {
+                {calendarDays.map((day, cell) => {
                   const hasContests = day.contests.length > 0;
                   const visibleContests = day.contests.slice(0, 3);
                   const hiddenCount = day.contests.length - visibleContests.length;
@@ -832,7 +822,7 @@ export default function ContestCalendarPage() {
 
                       {/* Desktop/Tablet: Sleek Event Chips with Official Platform Logo */}
                       <div className="hidden sm:flex flex-col gap-1 mt-1.5">
-                        {visibleContests.map((contest) => {
+                        {visibleContests.map((contest, i) => {
                           const style = PLATFORM_STYLES[contest.platform];
                           const timeStr = formatShortTime24InZone(contest.startTime, useIST);
                           const shortTitle = formatCompactContestName(contest);
@@ -844,7 +834,8 @@ export default function ContestCalendarPage() {
                               rel="noopener noreferrer"
                               onClick={(e) => e.stopPropagation()}
                               title={`${contest.platform}: ${contest.name} (${timeStr})`}
-                              className={`flex items-center gap-1.5 px-1.5 py-0.5 rounded-md text-[11px] font-medium transition-colors truncate ${style.calendarChip}`}
+                              style={{ '--i': cell / 4 + i } as React.CSSProperties}
+                              className={`row-in flex items-center gap-1.5 px-1.5 py-0.5 rounded-md text-[11px] font-medium transition-colors truncate ${style.calendarChip}`}
                             >
                               <PlatformLogo platform={contest.platform} framed className="w-4 h-4 rounded-[4px] p-[1px]" />
                               <span className="tabular-nums opacity-75 text-[10px] shrink-0">
@@ -879,7 +870,7 @@ export default function ContestCalendarPage() {
             </div>
 
             {/* Selected Day Inspector */}
-            <aside className="xl:col-span-4 xl:sticky xl:top-24 bg-white dark:bg-surface-900 rounded-2xl border border-surface-200 dark:border-surface-800 shadow-sm p-4 sm:p-5 space-y-4">
+            <aside style={{ '--i': 1 } as React.CSSProperties} className="card-in xl:col-span-4 xl:sticky xl:top-24 bg-white dark:bg-surface-900 rounded-2xl border border-surface-200 dark:border-surface-800 shadow-sm p-4 sm:p-5 space-y-4">
               <div className="flex items-start justify-between gap-2 pb-3 border-b border-surface-200 dark:border-surface-800">
                 <div>
                   <h3 className="text-base font-bold text-surface-900 dark:text-surface-100">
@@ -901,8 +892,9 @@ export default function ContestCalendarPage() {
 
               {selectedDateContests.length > 0 ? (
                 <div className="space-y-2.5">
-                  {selectedDateContests.map((contest) => (
+                  {selectedDateContests.map((contest, i) => (
                     <ContestCard
+                      order={i}
                       key={contest.id}
                       contest={contest}
                       useIST={useIST}
@@ -1020,10 +1012,10 @@ export default function ContestCalendarPage() {
           </div>
         ) : (
           /* ─── LIST / AGENDA VIEW ─────────────────────────────────────────── */
-          <div className="space-y-6">
+          <div key="list" className="space-y-6">
             {groupedAgendaSections.length > 0 ? (
-              groupedAgendaSections.map((section) => (
-                <section key={section.id} className="space-y-2.5">
+              groupedAgendaSections.map((section, i) => (
+                <section key={section.id} style={{ '--i': i } as React.CSSProperties} className="rise space-y-2.5">
                   <div className="flex items-center gap-2 px-1">
                     <h2
                       className={`text-xs font-bold uppercase tracking-wider ${
@@ -1090,5 +1082,54 @@ export default function ContestCalendarPage() {
         )}
       </main>
     </div>
+  );
+}
+
+/** Same shapes and sizes as the calendar view. */
+function CalendarSkeleton() {
+  return (
+    <main key="skeleton" className="page-in max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-7 space-y-5" aria-busy="true">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div className="space-y-2.5">
+          <div className="w-64 h-8 skeleton" />
+          <div className="w-full max-w-lg h-4 skeleton" />
+        </div>
+        <div className="flex gap-2">
+          <div className="w-44 h-10 skeleton" />
+          <div className="w-16 h-10 skeleton" />
+          <div className="w-10 h-10 skeleton" />
+        </div>
+      </div>
+      <div className="flex flex-col lg:flex-row justify-between gap-3">
+        <div className="flex flex-wrap gap-2">
+          {['w-16', 'w-32', 'w-28', 'w-32', 'w-32'].map((width, i) => (
+            <div key={i} className={`h-[34px] skeleton ${width}`} />
+          ))}
+        </div>
+        <div className="w-full lg:w-72 h-[34px] skeleton" />
+      </div>
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        <div className="xl:col-span-8 rounded-2xl border border-surface-200 dark:border-surface-800 bg-white dark:bg-surface-900 overflow-hidden">
+          <div className="h-[60px] px-5 flex items-center">
+            <div className="w-40 h-6 skeleton" />
+          </div>
+          <div className="h-[34px] bg-surface-50 dark:bg-surface-850 border-y border-surface-200 dark:border-surface-800" />
+          <div className="grid grid-cols-7 gap-px bg-surface-200 dark:bg-surface-800">
+            {Array.from({ length: 35 }, (_, i) => (
+              <div key={i} className="min-h-[76px] sm:min-h-[112px] p-2 space-y-2 bg-white dark:bg-surface-900">
+                <div className="w-6 h-6 rounded-full skeleton" />
+                {i % 3 === 0 && <div className="hidden sm:block h-5 skeleton rounded-md" />}
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="xl:col-span-4 rounded-2xl border border-surface-200 dark:border-surface-800 bg-white dark:bg-surface-900 p-5 space-y-4">
+          <div className="w-44 h-5 skeleton" />
+          <div className="w-28 h-3.5 skeleton" />
+          <div className="h-28 skeleton" />
+          <div className="h-28 skeleton" />
+        </div>
+      </div>
+    </main>
   );
 }

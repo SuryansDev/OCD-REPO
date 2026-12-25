@@ -6,6 +6,18 @@
 
 :root {
   color-scheme: light;
+
+  /* Motion. The springs are sampled from Remotion's spring() (damping 15 and 11). */
+  --ease-smooth: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.22, 1.2, 0.36, 1);
+  --ease-pop: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --ease-spring: linear(0, 0.044, 0.148, 0.282, 0.423, 0.556, 0.675, 0.775, 0.854, 0.916, 0.96, 0.991, 1.011, 1.022, 1.027, 1.028, 1.027, 1.023, 1.02, 1.016, 1.012, 1.009, 1.006, 1.004, 1);
+    --ease-pop: linear(0, 0.081, 0.273, 0.507, 0.733, 0.919, 1.052, 1.129, 1.16, 1.155, 1.129, 1.092, 1.055, 1.022, 0.998, 0.982, 0.975, 0.974, 0.978, 0.983, 0.989, 0.995, 0.999, 1.002, 1.004, 1.004, 1.004, 1.003, 1);
+  }
 }
 
 html {
@@ -139,6 +151,105 @@ html.theme-smooth-transition *::after {
            transition-all duration-300;
   }
 
+  /* ─── Profile ───
+     Type scale: 11 (chart axes only), 12, 13, 14, 16, 20, 24, 28. Nothing bolder than 700.
+     28 is for the one number a card is about. */
+  .profile {
+    --tier-gray: #64748b;
+    --tier-green: #15803d;
+    --tier-cyan: #0e7490;
+    --tier-blue: #2563eb;
+    --tier-purple: #9333ea;
+    --tier-orange: #c2410c;
+    --tier-red: #dc2626;
+    --series-cf: #2563eb;
+    --series-lc: #d97706;
+    --delta-up: #047857;
+    --delta-down: #e11d48;
+    --surface: #ffffff;
+    --hairline: rgba(15, 23, 42, 0.08);
+    /* The colour of the person's rank. The page sets it. */
+    --accent: #4c6ef5;
+  }
+
+  html.dark .profile {
+    --tier-gray: #94a3b8;
+    --tier-green: #4ade80;
+    --tier-cyan: #22d3ee;
+    --tier-blue: #60a5fa;
+    --tier-purple: #c084fc;
+    --tier-orange: #fb923c;
+    --tier-red: #f87171;
+    --series-cf: #3b82f6;
+    --series-lc: #d97706;
+    --delta-up: #34d399;
+    --delta-down: #fb7185;
+    --surface: #12141f;
+    --hairline: rgba(255, 255, 255, 0.075);
+    --accent: #748ffc;
+  }
+
+  /* One surface per topic. Group things inside it with space and hairlines, not with more boxes. */
+  .panel {
+    @apply relative rounded-2xl bg-white dark:bg-surface-900;
+    box-shadow:
+      0 0 0 1px rgba(15, 23, 42, 0.07),
+      0 1px 2px rgba(15, 23, 42, 0.04),
+      0 14px 28px -20px rgba(15, 23, 42, 0.22);
+  }
+
+  html.dark .panel {
+    background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.028), transparent 140px);
+    box-shadow:
+      0 0 0 1px rgba(255, 255, 255, 0.07),
+      inset 0 1px 0 rgba(255, 255, 255, 0.045),
+      0 18px 36px -22px rgba(0, 0, 0, 0.8);
+  }
+
+  /* The light on the border that follows the pointer: see useSpotlight */
+  .panel::before {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    padding: 1px;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 400ms ease-out;
+    background: radial-gradient(340px circle at var(--mx, -999px) var(--my, -999px), var(--accent), transparent 72%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  }
+
+  [data-spotlight] .panel::before {
+    opacity: 0.85;
+  }
+
+  .panel-title {
+    @apply text-base font-semibold leading-6 tracking-[-0.012em] text-surface-900 dark:text-white;
+  }
+
+  .panel-sub {
+    @apply text-[13px] leading-5 text-surface-500 dark:text-surface-400;
+  }
+
+  .stat-label {
+    @apply text-xs font-medium leading-4 text-surface-500 dark:text-surface-400;
+  }
+
+  .stat-value {
+    @apply text-xl font-semibold leading-7 tracking-[-0.02em] tabular-nums text-surface-900 dark:text-white;
+  }
+
+  .stat-value-lg {
+    @apply text-[28px] font-semibold leading-8 tracking-[-0.03em] tabular-nums text-surface-900 dark:text-white;
+  }
+
+  .stat-note {
+    @apply text-xs leading-4 tabular-nums text-surface-500 dark:text-surface-400;
+  }
+
   /* Skeleton shimmer loader */
   .skeleton {
     @apply relative overflow-hidden bg-surface-200/75 dark:bg-surface-800/80 rounded-xl;
@@ -165,6 +276,179 @@ html.theme-smooth-transition *::after {
   .platform-lc {
     @apply bg-gradient-to-br from-amber-400 to-amber-500;
   }
+}
+
+/* ─── Entrances ───
+   Add style={{ '--i': n }} to play a group one after another. They end with no
+   transform left behind, so they never trap a fixed or sticky child. */
+.rise,
+.grow-x,
+.grow-y,
+.pop-in {
+  animation: rise 560ms var(--ease-smooth) backwards;
+  animation-delay: calc(var(--i, 0) * 55ms + var(--delay, 0ms));
+}
+
+.grow-x {
+  animation-name: grow-x;
+  animation-duration: 900ms;
+  transform-origin: left;
+}
+
+.grow-y {
+  animation-name: grow-y;
+  animation-duration: 700ms;
+  transform-origin: bottom;
+}
+
+.pop-in {
+  animation-name: pop-in;
+  animation-duration: 800ms;
+  animation-timing-function: var(--ease-pop);
+}
+
+/* <InView> sets data-waiting until it is on screen */
+[data-waiting] :is(.rise, .grow-x, .grow-y, .pop-in),
+[data-waiting]:is(.rise, .grow-x, .grow-y, .pop-in) {
+  animation-play-state: paused;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+}
+
+@keyframes grow-x {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes grow-y {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+
+/* ─── Page entrances: see useEntrance ───
+   page-in: the page was ready, so it rises in and its cards follow one by one.
+   content-in: a skeleton was showing. The cards stay put and what is in them fades in. */
+.page-in {
+  animation: rise-small 340ms var(--ease-smooth) backwards;
+}
+
+.page-in .card-in {
+  animation: rise 420ms var(--ease-smooth) backwards;
+  animation-delay: calc(var(--i, 0) * 45ms);
+}
+
+.content-in :is(.card, .card-in) > *,
+.content-in .fade-in {
+  animation: fade 300ms ease-out backwards;
+}
+
+/* Table rows and small items: sideways, because a downward shift would flash a scrollbar */
+.row-in {
+  animation: row-in 320ms var(--ease-smooth) backwards;
+  animation-delay: calc(var(--i, 0) * 28ms);
+}
+
+/* Not from 0: an empty page between two full ones reads as a flash */
+@keyframes rise-small {
+  from {
+    opacity: 0.4;
+    transform: translateY(10px);
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes row-in {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+}
+
+/* ─── Slow page changes ─── */
+.route-progress {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 70;
+  height: 3px;
+  pointer-events: none;
+  background: linear-gradient(90deg, #4c6ef5, #a855f7, #f59e0b);
+  transform-origin: left;
+  animation: route-progress 9s cubic-bezier(0.05, 0.8, 0.15, 1) both;
+}
+
+.route-progress[data-done] {
+  animation: route-progress-done 260ms ease-out both;
+}
+
+@keyframes route-progress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(0.94);
+  }
+}
+
+@keyframes route-progress-done {
+  from {
+    transform: scaleX(0.85);
+  }
+  60% {
+    opacity: 1;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 0;
+  }
+}
+
+.logo-breathe {
+  animation: logo-breathe 1.1s ease-in-out infinite alternate;
+}
+
+@keyframes logo-breathe {
+  to {
+    transform: translateX(var(--dx));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.scrollbar-none {
+  scrollbar-width: none;
+}
+
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
 }
 
 /* Custom scrollbar */

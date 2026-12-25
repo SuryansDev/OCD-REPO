@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import type { DashboardCacheData } from '@/lib/dashboardCache';
+import SegmentedControl from '@/components/motion/SegmentedControl';
 import { getCFRatingTier, getLeaderboardTier, RatingColoredName, useRatingColorPreference } from '@/lib/ratingColors';
 import type { UserProfile } from '@/lib/types';
 import { Search, Trophy, X } from 'lucide-react';
@@ -20,6 +21,15 @@ const TABS = [
   { key: 'cf_contest', label: 'CF Contest' },
 ] as const;
 
+const YEARS = [
+  { key: 'all', label: <span title="All Years">All</span> },
+  { key: '1', label: <span title="1st Year">1</span> },
+  { key: '2', label: <span title="2nd Year">2</span> },
+  { key: '3', label: <span title="3rd Year">3</span> },
+  { key: '4', label: <span title="4th Year">4</span> },
+  { key: 'Alumni', label: <span title="Alumni">🎓</span>, ariaLabel: 'Alumni' },
+] as const;
+
 export default function LeaderboardCard({ entries, latestContests, week, profile }: {
   entries: any[];
   latestContests: DashboardCacheData['latestContests'];
@@ -32,7 +42,7 @@ export default function LeaderboardCard({ entries, latestContests, week, profile
   const lastSynced = Math.max(0, ...entries.map((e) => (e.synced_at ? Date.parse(e.synced_at) : 0)));
 
   return (
-    <div className="card p-6 overflow-hidden flex flex-col animate-fade-in shadow-sm hover:shadow-md transition-all" style={{ animationDelay: '0.2s' }}>
+    <div className="card card-in p-6 overflow-hidden flex flex-col" style={{ '--i': 3 } as React.CSSProperties}>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
         <div className="flex items-center gap-3">
           <div className="p-2.5 bg-amber-100 dark:bg-amber-950/80 rounded-xl text-amber-600 dark:text-amber-400 shadow-sm shadow-amber-500/10">
@@ -47,45 +57,23 @@ export default function LeaderboardCard({ entries, latestContests, week, profile
         </div>
 
         {/* Academic Year Filter Pills */}
-        <div className="inline-flex items-center gap-1 bg-surface-100/80 dark:bg-surface-850/80 p-1 rounded-xl border border-surface-200/80 dark:border-surface-700/80 self-start sm:self-auto">
-          <span className="text-[10px] font-bold text-surface-400 uppercase px-1.5 hidden md:inline">Year:</span>
-          {([
-            { key: 'all', label: 'All', title: 'All Years' },
-            { key: '1', label: '1', title: '1st Year' },
-            { key: '2', label: '2', title: '2nd Year' },
-            { key: '3', label: '3', title: '3rd Year' },
-            { key: '4', label: '4', title: '4th Year' },
-            { key: 'Alumni', label: '🎓', title: 'Alumni' },
-          ] as const).map(f => (
-            <button
-              key={f.key}
-              onClick={() => setYear(f.key)}
-              title={f.title}
-              className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${year === f.key
-                ? 'bg-white dark:bg-surface-700 text-surface-900 dark:text-surface-100 shadow-xs border border-surface-200 dark:border-surface-600 font-extrabold'
-                : 'text-surface-500 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-200/60 dark:hover:bg-surface-800'
-                }`}
-            >
-              {f.label}
-            </button>
-          ))}
+        <div className="inline-flex items-center gap-2 self-start sm:self-auto">
+          <span className="text-[10px] font-bold text-surface-400 uppercase hidden md:inline">Year:</span>
+          <SegmentedControl ariaLabel="Filter by year" size="sm" items={YEARS} value={year} onChange={setYear} />
         </div>
       </div>
 
       {/* Leaderboard Tabs */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-2 scrollbar-none mb-3">
-        {TABS.map((t) => (
-          <button
-            key={t.key}
-            onClick={() => setTab(t.key)}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${tab === t.key
-              ? 'bg-brand-600 text-white shadow-md shadow-brand-500/30'
-              : 'bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-300 hover:bg-surface-200 dark:hover:bg-surface-700'
-              }`}
-          >
-            {t.label}
-          </button>
-        ))}
+      <div className="overflow-x-auto scrollbar-none mb-3 -mx-1 px-1">
+        <SegmentedControl
+          ariaLabel="Ranking"
+          size="sm"
+          items={TABS}
+          value={tab}
+          onChange={setTab}
+          pillClassName="bg-brand-600 shadow-md shadow-brand-500/30"
+          activeClassName="text-white"
+        />
       </div>
 
       {tab === 'week' && <WeeklyBanner week={week} />}

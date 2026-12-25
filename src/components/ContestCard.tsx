@@ -16,6 +16,8 @@ interface ContestCardProps {
   useIST: boolean;
   nowMs: number;
   variant?: 'default' | 'compact' | 'live';
+  /** Place in a list that slides in one by one. */
+  order?: number;
 }
 
 export default function ContestCard({
@@ -23,6 +25,7 @@ export default function ContestCard({
   useIST,
   nowMs,
   variant = 'default',
+  order,
 }: ContestCardProps) {
   const startMs = new Date(contest.startTime).getTime();
   const endMs = new Date(contest.endTime).getTime();
@@ -41,7 +44,8 @@ export default function ContestCard({
 
   return (
     <div
-      className={`group rounded-2xl border transition-all duration-200 ${
+      style={{ '--i': order } as React.CSSProperties}
+      className={`group ${order === undefined ? '' : 'row-in'} rounded-2xl border transition-all duration-200 ${
         isLive || variant === 'live'
           ? 'bg-emerald-50/70 dark:bg-emerald-950/25 border-emerald-200 dark:border-emerald-800/80 hover:border-emerald-300 dark:hover:border-emerald-700'
           : 'bg-white dark:bg-surface-900 border-surface-200 dark:border-surface-800 hover:border-surface-300 dark:hover:border-surface-700 hover:shadow-md'

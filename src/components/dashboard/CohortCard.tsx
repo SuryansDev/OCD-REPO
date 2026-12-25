@@ -11,7 +11,7 @@ export default function CohortCard({ mentees, menteeStats, requestCount, onSelec
   onRemove: (menteeId: string, menteeName: string) => void;
 }) {
   return (
-    <div className="card p-6 overflow-hidden flex flex-col animate-fade-in" style={{ animationDelay: '0.25s' }}>
+    <div className="card card-in p-6 overflow-hidden flex flex-col" style={{ '--i': 4 } as React.CSSProperties}>
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-3">
           <div className="p-2.5 bg-purple-100 dark:bg-purple-950/80 rounded-xl text-purple-600 dark:text-purple-300 shadow-sm shadow-purple-500/10">
@@ -60,11 +60,12 @@ export default function CohortCard({ mentees, menteeStats, requestCount, onSelec
         </div>
       ) : (
         <ul className="space-y-2.5 max-h-64 overflow-y-auto pr-1">
-          {mentees.map(m => (
+          {mentees.map((m, i) => (
             <li
               key={m.id}
               onClick={() => onSelect(m)}
-              className="flex items-center justify-between p-3.5 rounded-xl bg-surface-50/70 dark:bg-surface-850/70 border border-surface-200 dark:border-surface-800 hover:border-brand-300 dark:hover:border-brand-700 hover:bg-brand-50/40 dark:hover:bg-brand-950/40 cursor-pointer transition-all group shadow-2xs"
+              style={{ '--i': Math.min(i, 8) } as React.CSSProperties}
+              className="row-in flex items-center justify-between p-3.5 rounded-xl bg-surface-50/70 dark:bg-surface-850/70 border border-surface-200 dark:border-surface-800 hover:border-brand-300 dark:hover:border-brand-700 hover:bg-brand-50/40 dark:hover:bg-brand-950/40 cursor-pointer transition-all group shadow-2xs"
             >
               <div className="min-w-0 pr-3">
                 <div className="font-bold text-surface-900 dark:text-surface-100 group-hover:text-brand-700 dark:group-hover:text-brand-300 transition-colors text-sm truncate flex items-center gap-2">

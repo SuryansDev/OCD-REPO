@@ -49,6 +49,12 @@ module.exports = {
       borderRadius: {
         '4xl': '2rem',
       },
+      transitionTimingFunction: {
+        // Defined in globals.css
+        smooth: 'var(--ease-smooth)',
+        spring: 'var(--ease-spring)',
+        pop: 'var(--ease-pop)',
+      },
       animation: {
         'fade-in': 'fadeIn 0.5s ease-out',
         'slide-up': 'slideUp 0.5s ease-out',

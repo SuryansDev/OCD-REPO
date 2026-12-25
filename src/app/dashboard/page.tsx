@@ -15,6 +15,7 @@ import OverviewStrip from '@/components/dashboard/OverviewStrip';
 import PromotionModal from '@/components/dashboard/PromotionModal';
 import RequestMentorCard from '@/components/dashboard/RequestMentorCard';
 import TaskGroupModal from '@/components/dashboard/TaskGroupModal';
+import { useEntrance } from '@/components/motion/useEntrance';
 import { getMenteeStats, groupTasks, type TaskGroup } from '@/components/dashboard/taskGroups';
 import { useDashboard } from '@/components/dashboard/useDashboard';
 import type { UserProfile } from '@/lib/types';
@@ -25,6 +26,8 @@ export default function Dashboard() {
   const { profile, myTasks, myMentees, myMentors, assignedTasks, menteeAllTasks } = d;
   const [openGroup, setOpenGroup] = useState<TaskGroup | null>(null);
   const [openMentee, setOpenMentee] = useState<UserProfile | null>(null);
+  const loading = d.loading || !profile;
+  const entrance = useEntrance(!loading);
 
   // Everything I assigned, plus everything anyone assigned to my mentees
   const cohortTasks = useMemo(
@@ -47,7 +50,14 @@ export default function Dashboard() {
       </div>
     );
   }
-  if (d.loading || !profile) return <DashboardSkeleton />;
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-surface-50 dark:bg-surface-950 transition-colors duration-150">
+        <Navbar key="nav" />
+        <DashboardSkeleton />
+      </div>
+    );
+  }
   if (profile.year === 'Alumni') {
     return <AlumniView profile={profile} menteeCount={myMentees.length} assignedCount={assignedTasks.length} />;
   }
@@ -60,7 +70,7 @@ export default function Dashboard() {
   return (
     <div className="min-h-screen bg-surface-50 dark:bg-surface-950 relative transition-colors duration-150">
       {(d.showConfetti || profile.just_promoted) && <Confetti />}
-      <Navbar fullName={profile.full_name} role={profile.role as any} />
+      <Navbar key="nav" fullName={profile.full_name} role={profile.role as any} />
 
       {profile.just_promoted && <PromotionModal year={profile.year} onContinue={d.acknowledgePromotion} />}
       {openGroup && <TaskGroupModal group={openGroup} onClose={() => setOpenGroup(null)} />}
@@ -73,7 +83,7 @@ export default function Dashboard() {
         />
       )}
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+      <main key="page" className={`max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 ${entrance}`}>
         <OverviewStrip
           profile={profile}
           taskCount={myTasks.length}
@@ -108,7 +118,7 @@ export default function Dashboard() {
           </div>
         </section>
 
-        <section className="animate-fade-in pt-8 border-t border-surface-200 dark:border-surface-800" style={{ animationDelay: '0.3s' }}>
+        <section className="pt-8 border-t border-surface-200 dark:border-surface-800">
           <div className="flex items-center gap-3 mb-6">
             <div className="p-2 bg-purple-100 dark:bg-purple-950/80 rounded-lg text-purple-600 dark:text-purple-300">
               <UserPlus className="w-5 h-5" />

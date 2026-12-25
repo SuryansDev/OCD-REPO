@@ -98,16 +98,19 @@ export default function PlatformLogo({
     }
 
     return (
-      <span
+      // An SVG, so the letters scale with the logo
+      <svg
+        viewBox="0 0 24 24"
+        role="img"
         aria-label="CSES"
-        className={cn(
-          'inline-flex items-center justify-center rounded text-[9px] font-black bg-teal-600 text-white shrink-0',
-          framed ? 'w-full h-full' : 'w-5 h-5',
-          !framed && className
-        )}
+        className={cn(framed ? 'w-full h-full' : 'w-5 h-5 shrink-0', !framed && className)}
       >
-        CSES
-      </span>
+        <rect width="24" height="24" rx="5" fill="#0d9488" />
+        <g fill="#fff" fontSize="10" fontWeight="700" textAnchor="middle" aria-hidden="true">
+          <text x="12" y="11.2" textLength="14">CS</text>
+          <text x="12" y="20.4" textLength="14">ES</text>
+        </g>
+      </svg>
     );
   };
 

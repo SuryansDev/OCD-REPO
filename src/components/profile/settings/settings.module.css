@@ -1,0 +1,167 @@
+/* A state replaces another in the same place */
+.swap {
+  animation: swap 220ms var(--ease-smooth) backwards;
+}
+
+@keyframes swap {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+
+/* Leaderboard preview: the colours run down the rows */
+.tint {
+  transition: color 240ms ease-out calc(var(--i) * 45ms);
+}
+
+/* ─── Theme pictures ───
+   Fixed colours: each shows its own theme, whichever one is on. */
+.thumb {
+  position: relative;
+  display: block;
+  height: 96px;
+  overflow: hidden;
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px var(--hairline);
+}
+
+/* Around the chosen one. It slides when the page does not change colour, for example from Dark to System. */
+.ring {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 0;
+  width: calc((100% - 24px) / 3);
+  height: 96px;
+  border-radius: 10px;
+  pointer-events: none;
+  box-shadow: 0 0 0 2px #4c6ef5, 0 0 0 5px rgba(76, 110, 245, 0.18);
+  transform: translateX(calc(var(--at) * (100% + 12px)));
+  transition: transform 420ms var(--ease-spring);
+}
+
+.sketch {
+  --page: #eef1f8;
+  --sheet: #ffffff;
+  --edge: rgba(15, 23, 42, 0.09);
+  --ink: #475569;
+  --quiet: #c9d0df;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px;
+  background: var(--page);
+}
+
+.sketch[data-mode='dark'] {
+  --page: #090b12;
+  --sheet: #171a28;
+  --edge: rgba(255, 255, 255, 0.09);
+  --ink: #cbd5e1;
+  --quiet: #3d4560;
+}
+
+.leftHalf {
+  clip-path: inset(0 50% 0 0);
+}
+
+.rightHalf {
+  clip-path: inset(0 0 0 50%);
+}
+
+.sketch i {
+  display: block;
+  height: 3px;
+  flex: none;
+  border-radius: 1px;
+  background: var(--quiet);
+}
+
+.sketch i[data-ink] {
+  background: var(--ink);
+}
+
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 6px;
+}
+
+.nav i:first-child,
+.nav i:last-child {
+  height: 6px;
+  border-radius: 2px;
+}
+
+.card {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--sheet);
+  box-shadow: 0 0 0 1px var(--edge);
+}
+
+.nav + .card {
+  height: 22px;
+}
+
+.card b {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  border-radius: 4px;
+  background: #5c7cfa;
+}
+
+.lines {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+/* On a narrow phone the dots that do not fit wrap out of sight */
+.dots {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 3px;
+  min-width: 0;
+  height: 3px;
+  margin-left: auto;
+  overflow: hidden;
+}
+
+.dots i {
+  width: 6px;
+}
+
+.row {
+  display: flex;
+  flex: 1;
+  gap: 5px;
+}
+
+.chart {
+  flex: 1;
+  align-items: flex-end;
+  gap: 3px;
+  padding: 6px;
+}
+
+.chart i {
+  flex: 1;
+}
+
+.list {
+  width: 34%;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 4px;
+}

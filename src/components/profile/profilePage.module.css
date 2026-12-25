@@ -1,0 +1,185 @@
+/* ─── Header light ───
+   The rank colour falls in from the top edge and is gone after about 120 px.
+   Everything is drawn from --accent, so every tier gets its own light. */
+.aurora {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 132px;
+  overflow: hidden;
+  border-radius: 1rem 1rem 0 0;
+  pointer-events: none;
+  z-index: -1;
+  --strength: 0.34;
+  -webkit-mask-image: linear-gradient(#000, rgba(0, 0, 0, 0.6) 26%, rgba(0, 0, 0, 0.14) 56%, transparent 86%);
+  mask-image: linear-gradient(#000, rgba(0, 0, 0, 0.6) 26%, rgba(0, 0, 0, 0.14) 56%, transparent 86%);
+  transition: opacity 900ms ease-out;
+}
+
+:global(html.dark) .aurora {
+  --strength: 0.5;
+}
+
+.glow {
+  position: absolute;
+  border-radius: 9999px;
+  background: radial-gradient(closest-side, var(--accent), transparent);
+  opacity: var(--strength);
+  animation: arrive-light 2400ms var(--ease-smooth) backwards;
+}
+
+/* Neighbours of the rank colour on the colour wheel */
+.glowWarm {
+  filter: hue-rotate(38deg);
+  animation-duration: 3000ms;
+}
+
+.glowCool {
+  filter: hue-rotate(-34deg);
+  animation-duration: 2700ms;
+}
+
+/* It spreads out once and rests. Light that never stops moving is redrawn on every frame. */
+@keyframes arrive-light {
+  from {
+    opacity: 0;
+    transform: translate3d(-22%, -12%, 0) scale(0.7);
+  }
+}
+
+/* A fine grid of dots, only visible where there is light */
+.dots {
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(circle at 1px 1px, var(--accent) 0.8px, transparent 1.2px);
+  background-size: 12px 12px;
+  opacity: 0.34;
+  -webkit-mask-image: linear-gradient(90deg, transparent 36%, #000 82%);
+  mask-image: linear-gradient(90deg, transparent 36%, #000 82%);
+}
+
+.edge {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 1px;
+  background: linear-gradient(90deg, transparent 4%, var(--accent) 46%, var(--accent) 78%, transparent 98%);
+  opacity: 0.75;
+}
+
+.sweep {
+  position: absolute;
+  inset: 0 1rem auto;
+  height: 2px;
+  overflow: hidden;
+  --core: var(--accent);
+}
+
+:global(html.dark) .sweep {
+  --core: #fff;
+}
+
+.sweep::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, var(--accent) 45%, var(--core) 50%, var(--accent) 55%, transparent);
+  animation: sweep 1.3s cubic-bezier(0.5, 0, 0.5, 1) infinite;
+}
+
+@keyframes sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* ─── Avatar ─── */
+.tile {
+  position: relative;
+  isolation: isolate;
+}
+
+.tile::before {
+  --tile: var(--accent);
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: linear-gradient(155deg, color-mix(in oklab, var(--tile) 84%, white), var(--tile) 42%, color-mix(in oklab, var(--tile) 80%, black));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.38),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14),
+    0 0 0 1px color-mix(in oklab, var(--tile) 80%, black),
+    0 10px 22px -10px var(--tile);
+}
+
+/* The dark theme's rank colours are too light for a white letter */
+:global(html.dark) .tile::before {
+  --tile: color-mix(in oklab, var(--accent) 68%, black);
+  filter: saturate(1.4);
+}
+
+/* ─── Details line ───
+   Each item carries its own dot. The one that starts a line is outside the box, so it is cut off. */
+.details {
+  display: flex;
+  flex-wrap: wrap;
+  margin-left: -17px;
+}
+
+.details > * {
+  position: relative;
+  padding-left: 17px;
+}
+
+.details > *::before {
+  content: '';
+  position: absolute;
+  left: 7px;
+  top: calc(50% - 1.5px);
+  width: 3px;
+  height: 3px;
+  border-radius: 9999px;
+  background: currentColor;
+  opacity: 0.45;
+}
+
+/* Cuts a bar into 2 px marks, 2 px apart */
+.ticks {
+  -webkit-mask-image: repeating-linear-gradient(90deg, #000 0 2px, transparent 2px 4px);
+  mask-image: repeating-linear-gradient(90deg, #000 0 2px, transparent 2px 4px);
+}
+
+/* Text that takes the place of a loading bar */
+.settle {
+  animation: settle 300ms ease-out backwards;
+}
+
+@keyframes settle {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ─── Tab content arrives from the side you moved towards ─── */
+.fromRight,
+.fromLeft {
+  animation: arrive 340ms var(--ease-smooth) backwards;
+}
+
+.fromRight {
+  --from: 28px;
+}
+
+.fromLeft {
+  --from: -28px;
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateX(var(--from));
+  }
+}
