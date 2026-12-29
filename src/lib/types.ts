@@ -85,6 +85,14 @@ export interface UserProfile {
   lc_handle: string | null;
   created_at: string;
   just_promoted?: boolean;
+  /** Missing until add_mentor_availability.sql has been run. */
+  accepting_mentees?: boolean;
+}
+
+/** Someone a student can ask to be their mentor. */
+export interface MentorOption extends Pick<UserProfile, 'id' | 'full_name' | 'role' | 'year'> {
+  mentee_count: number;
+  accepting: boolean;
 }
 
 export interface Mentorship {

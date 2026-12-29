@@ -51,7 +51,7 @@ export default function MenteeModal({ mentee, stats, viewerId, onClose }: {
               <div>
                 <div className="font-bold text-sm">Inactivity Alert</div>
                 <div className="text-xs mt-1 leading-relaxed">
-                  This mentee has not completed any assigned tasks in the last 48 hours.
+                  A task has been waiting for more than 48 hours, and none was completed in that time.
                 </div>
               </div>
             </div>

@@ -12,6 +12,7 @@ import {
   type RatingPoint,
 } from '@/lib/profileAnalytics';
 import { getCFRatingTier, getLCRatingTier, type RatingTier } from '@/lib/ratingColors';
+import { KEPT_BY, type KeptBy } from '@/lib/streaks';
 import styles from '../profilePage.module.css';
 import { tierColor } from '../rating/scale';
 import Sparkline from '../ui/Sparkline';
@@ -82,25 +83,25 @@ const TierName = ({ tier }: { tier: RatingTier }) => (
   <span className="font-medium" style={{ color: tierColor(tier) }}>{tier.label}</span>
 );
 
-/** One bar per day. Days without a task keep a flat mark, and today stays hollow until something is done. */
-function DayBars({ counts }: { counts: Record<string, number> }) {
+/** One bar per day. Days without a task keep a flat mark, blue when the streak was kept, and today stays hollow until something is done. */
+function DayBars({ counts, kept }: { counts: Record<string, number>; kept: Record<string, KeptBy> }) {
   const days = useMemo(() => {
     const today = getProfileTodayIST();
     return Array.from({ length: STREAK_DAYS }, (_, i) => {
       const date = stepDateString(today, i - STREAK_DAYS + 1);
-      return { date, count: counts[date] || 0 };
+      return { date, count: counts[date] || 0, keptBy: kept[date] };
     });
-  }, [counts]);
+  }, [counts, kept]);
   const most = Math.max(1, ...days.map((day) => day.count));
   const active = days.filter((day) => day.count > 0).length;
 
   return (
     <span role="img" aria-label={`Tasks done on ${active} of the last ${STREAK_DAYS} days`} className="flex items-end gap-0.5 h-[22px] mb-[7px]">
-      {days.map(({ date, count }, i) => (
-        <span key={date} title={`${formatShortDateLabel(date)}: ${count ? plural(count, 'task') : 'no tasks'}`} className="flex items-end h-full w-2 sm:w-1">
+      {days.map(({ date, count, keptBy }, i) => (
+        <span key={date} title={`${formatShortDateLabel(date)}: ${count ? plural(count, 'task') : keptBy ? KEPT_BY[keptBy] : 'no tasks'}`} className="flex items-end h-full w-2 sm:w-1">
           <span
-            className={`grow-y w-full rounded-[1px] ${count ? 'bg-orange-500 dark:bg-orange-400' : 'bg-surface-300 dark:bg-surface-700'}`}
-            style={{ height: count ? `${30 + (count / most) * 70}%` : 2, '--i': i / 2 } as CSSProperties}
+            className={`grow-y w-full rounded-[1px] ${count ? 'bg-orange-500 dark:bg-orange-400' : keptBy ? 'bg-sky-500 dark:bg-sky-400' : 'bg-surface-300 dark:bg-surface-700'}`}
+            style={{ height: count ? `${30 + (count / most) * 70}%` : keptBy ? 6 : 2, '--i': i / 2 } as CSSProperties}
           />
         </span>
       ))}
@@ -168,7 +169,7 @@ export default function HeroFigures({ analytics, state }: HeroFiguresProps) {
         label="Streak"
         icon={<Flame className="w-4 h-4 text-orange-500 dark:text-orange-400" strokeWidth={1.75} />}
         rank={ranks?.streakRank}
-        visual={tasks && <DayBars counts={tasks.dailyTaskCounts} />}
+        visual={tasks && <DayBars counts={tasks.dailyTaskCounts} kept={tasks.keptDays} />}
         note={tasks && (tasks.maxStreak + tasks.activeTaskDays > 0 ? `Best ${tasks.maxStreak}, active on ${plural(tasks.activeTaskDays, 'day')}` : 'No active days yet')}
       >
         {tasks && <CountUp value={tasks.currentStreak} />}

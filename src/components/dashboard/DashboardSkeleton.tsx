@@ -27,6 +27,7 @@ export default function DashboardSkeleton() {
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start">
         <div className="card p-6">
           <Header button="w-32" />
+          <div className="w-64 max-w-full h-[26px] skeleton mb-4" />
           <div className="flex justify-between gap-3 mb-4">
             <div className="w-60 h-9 skeleton" />
             <div className="hidden sm:block w-48 h-8 skeleton" />

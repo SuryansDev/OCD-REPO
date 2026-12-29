@@ -45,7 +45,8 @@ For a new project, run these files from `supabase/` in the Supabase SQL editor, 
 7. `fix_mentorship_rls.sql`
 8. `add_profile_sync_diagnostics.sql`
 9. `add_sheets_and_reminders.sql`
-10. `security_hardening.sql`
+10. `add_mentor_availability.sql`
+11. `security_hardening.sql`
 
 Then edit the email and password in `create_admin.sql` and run it to create the first admin. Don't commit the edited file.
 
@@ -88,5 +89,8 @@ The backups need a `CRON_SECRET` repository secret, and `DEPLOYED_APP_URL` if th
 
 - A task counts from its **solve time** on or after the day it was assigned, not from when it was synced.
 - A problem solved before it was assigned completes the task but doesn't count on the weekly board.
+- **Streak freezes** cover missed days by themselves. Everyone starts with one, every 7 days with a solve earn another, and at most 2 are kept. A frozen day keeps the streak but doesn't add to it. The rules are in `src/lib/streaks.ts`. Nothing is stored: freezes are worked out from the student's tasks.
+- **A day with nothing assigned** keeps the streak without using a freeze. Any task still open that day counts as something to solve, old ones too.
+- Streak emails skip students who have a freeze left or nothing open.
 - Dates are IST everywhere.
 - LeetCode only shows a student's latest 20 accepted submissions. The app checks when the dashboard opens and once a day, so long gaps can miss a solve.

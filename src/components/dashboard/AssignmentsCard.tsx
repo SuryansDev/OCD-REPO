@@ -2,7 +2,9 @@
 
 import { useMemo, useState } from 'react';
 import { formatProblemTitle, getTaskLink } from '@/lib/taskParser';
+import type { Streak } from '@/lib/streaks';
 import type { Task } from '@/lib/types';
+import FreezeStatus from './FreezeStatus';
 import Pager from './Pager';
 import SheetTag from './SheetTag';
 import SegmentedControl from '@/components/motion/SegmentedControl';
@@ -10,8 +12,9 @@ import { Loader2, CheckCircle, CheckCircle2, CircleDashed, Code2, Clock, X, Exte
 
 const TASKS_PER_PAGE = 10;
 
-export default function AssignmentsCard({ tasks, completedCount, pendingCount, syncing, togglingTaskId, onSync, onToggleSelfCheck }: {
+export default function AssignmentsCard({ tasks, streak, completedCount, pendingCount, syncing, togglingTaskId, onSync, onToggleSelfCheck }: {
   tasks: Task[];
+  streak: Streak;
   completedCount: number;
   pendingCount: number;
   syncing: boolean;
@@ -78,6 +81,8 @@ export default function AssignmentsCard({ tasks, completedCount, pendingCount, s
           </button>
         )}
       </div>
+
+      {tasks.length > 0 && <FreezeStatus streak={streak} hasPending={pendingCount > 0} />}
 
       {/* Filter & Search Bar for My Assignments */}
       {tasks.length > 0 && (

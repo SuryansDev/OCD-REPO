@@ -12,6 +12,7 @@ import {
 } from 'react';
 import { prefersReducedMotion } from '@/components/motion/useReducedMotion';
 import { formatShortDateLabel, type HeatmapDay, type HeatmapGridResult } from '@/lib/profileAnalytics';
+import { KEPT_BY, type KeptBy } from '@/lib/streaks';
 import styles from './streak.module.css';
 
 export type ActivitySource = 'ocd' | 'combined';
@@ -98,6 +99,8 @@ interface ActivityCalendarProps {
   /** The weeks on show. Levels and totals come from these. */
   shown: HeatmapGridResult;
   source: ActivitySource;
+  /** Days without a solve that did not end the streak. */
+  keptDays: Record<string, KeptBy>;
 }
 
 /** A day (0 to 6) or the total of a week (WEEK_TOTAL). */
@@ -106,7 +109,7 @@ interface Spot {
   day: number;
 }
 
-export default function ActivityCalendar({ year, shown, source }: ActivityCalendarProps) {
+export default function ActivityCalendar({ year, shown, source, keptDays }: ActivityCalendarProps) {
   const fieldRef = useRef<HTMLDivElement>(null);
   const stripRef = useRef<HTMLDivElement>(null);
   const cursorRef = useRef<HTMLSpanElement>(null);
@@ -216,6 +219,7 @@ export default function ActivityCalendar({ year, shown, source }: ActivityCalend
   const ocd = days.reduce((total, day) => total + (day.ocdCount || 0), 0);
   const external = days.reduce((total, day) => total + (day.externalCount || 0), 0);
   const date = days.length ? formatShortDateLabel(days[0].date) : '';
+  const keptBy = !wholeWeek && days.length > 0 ? keptDays[days[0].date] : undefined;
   const focusDay = spot && !wholeWeek ? spot.week * 7 + spot.day : lastIndex;
   const focused = weeks[Math.floor(focusDay / 7)][focusDay % 7];
 
@@ -238,7 +242,7 @@ export default function ActivityCalendar({ year, shown, source }: ActivityCalend
           aria-valuemin={hidden * 7}
           aria-valuemax={lastIndex}
           aria-valuenow={focusDay}
-          aria-valuetext={`${formatShortDateLabel(focused.date)}: ${focused.count} ${units(focused.count)}${focused.isToday ? ' (today)' : ''}`}
+          aria-valuetext={`${formatShortDateLabel(focused.date)}: ${focused.count} ${units(focused.count)}${focused.isToday ? ' (today)' : ''}${keptDays[focused.date] ? `. ${KEPT_BY[keptDays[focused.date]]}` : ''}`}
           className={styles.field}
           onPointerDown={pickAt}
           onPointerMove={pickAt}
@@ -274,6 +278,7 @@ export default function ActivityCalendar({ year, shown, source }: ActivityCalend
                   {wholeWeek ? `Week of ${date}` : `${WEEKDAYS[spot.day]}, ${date}`}
                   {days[0].isToday && !wholeWeek && ' (today)'}
                 </p>
+                {keptBy && <p className="text-sky-700 dark:text-sky-300">{KEPT_BY[keptBy]}</p>}
               </div>
             </>
           )}

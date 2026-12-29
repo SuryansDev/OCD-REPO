@@ -3,9 +3,9 @@ import { cleanCodeforcesHandle, cleanLeetCodeHandle } from '@/lib/handles';
 import type { PlatformSyncStatus } from '@/lib/types';
 import {
   executeDailySync,
+  expireStreaks,
   fetchAllUserStats,
   rollOutDueTasks,
-  syncAllUserStreaksIfStale,
   syncSingleUserStats,
   triggerDailySyncIfFirstVisitToday,
 } from '@/lib/syncEngine';
@@ -214,15 +214,9 @@ export async function GET(request: NextRequest) {
 
   let statsList = await fetchAllUserStats(adminClient);
 
-  // 3. Synchronously keep ALL IST streaks accurate (~100ms, pure DB, zero external API calls)
+  // 3. End the streaks that ran out since the last visit
   try {
-    const streaksUpdated = await syncAllUserStreaksIfStale(adminClient, {
-      preloadedUsers: allUsers || [],
-      preloadedStats: statsList,
-    });
-    if (streaksUpdated) {
-      statsList = await fetchAllUserStats(adminClient);
-    }
+    statsList = await expireStreaks(adminClient, statsList);
   } catch (err) {
     console.error('[Leaderboard API] Streak refresh error:', err);
   }

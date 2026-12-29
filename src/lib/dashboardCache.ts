@@ -1,5 +1,5 @@
 import { clearPageCache } from '@/lib/pageCache';
-import type { UserProfile, Task, ScheduledTask, SheetSchedule } from '@/lib/types';
+import type { MentorOption, UserProfile, Task, ScheduledTask, SheetSchedule } from '@/lib/types';
 
 export interface WeekInfo {
   /** When this week's board resets. */
@@ -14,7 +14,7 @@ export interface DashboardCacheData {
   myMentors: UserProfile[];
   assignedTasks: any[];
   menteeAllTasks: any[];
-  allUsers: UserProfile[];
+  allUsers: MentorOption[];
   pendingRequests: any[];
   incomingRequests: any[];
   scheduledTasks: ScheduledTask[];

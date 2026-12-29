@@ -385,6 +385,17 @@ export function useDashboard() {
     toast.success('Mentee Removed', `${menteeName} was removed from your cohort.`);
   };
 
+  const setAccepting = async (accepting: boolean) => {
+    const { profile } = latest.current;
+    if (!profile) return;
+    update({ profile: { ...profile, accepting_mentees: accepting } });
+    const { error } = await supabase.from('users').update({ accepting_mentees: accepting }).eq('id', profile.id);
+    if (error) {
+      update((now) => ({ profile: now.profile && { ...now.profile, accepting_mentees: !accepting } }));
+      toast.error('Could Not Save', error.message);
+    }
+  };
+
   const acknowledgePromotion = async () => {
     if (!data.profile) return;
     update({ profile: { ...data.profile, just_promoted: false } });
@@ -413,6 +424,7 @@ export function useDashboard() {
     declineRequest,
     cancelMyRequest,
     removeMentee,
+    setAccepting,
     acknowledgePromotion,
   };
 }

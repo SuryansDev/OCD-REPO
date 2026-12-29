@@ -1,4 +1,4 @@
-import type { UserProfile } from '@/lib/types';
+import type { Task, UserProfile } from '@/lib/types';
 
 const TWO_DAYS_MS = 48 * 60 * 60 * 1000;
 
@@ -11,6 +11,18 @@ export function mergeDuplicateTasks(tasks: any[]): any[] {
     if (!existing || (existing.status !== 'Completed' && task.status === 'Completed')) byKey.set(key, task);
   }
   return Array.from(byKey.values());
+}
+
+/** The newest pending task, and the one that has waited longest. */
+export function pickNextTasks(tasks: Task[], today: string): { label: string; task: Task }[] {
+  const pending = tasks
+    .filter((t) => t.status !== 'Completed')
+    .sort((a, b) => a.assigned_date.localeCompare(b.assigned_date) || a.id - b.id);
+  if (pending.length === 0) return [];
+  const newest = pending[pending.length - 1];
+  const picks = [{ label: newest.assigned_date === today ? 'Today’s question' : 'Latest question', task: newest }];
+  if (pending.length > 1) picks.push({ label: 'Waiting longest', task: pending[0] });
+  return picks;
 }
 
 export interface TaskGroup {
@@ -45,7 +57,7 @@ export interface MenteeStats {
   totalAssigned: number;
   totalCompleted: number;
   tasks: any[];
-  /** Has tasks, but finished none of them in the last 48 hours. */
+  /** A task has been waiting for over 48 hours, and none was finished in that time. */
   hasAlert: boolean;
   lastCompletedTime: number;
 }
@@ -62,12 +74,13 @@ export function getMenteeStats(mentees: UserProfile[], tasks: any[]): Record<str
   for (const mentee of mentees) {
     const own = byMentee.get(mentee.id) || [];
     const completed = own.filter((t) => t.status === 'Completed');
+    const oldestPending = Math.min(...own.filter((t) => t.status !== 'Completed').map((t) => Date.parse(t.created_at || t.assigned_date)));
     const lastCompletedTime = Math.max(0, ...completed.map((t) => (t.completed_at ? Date.parse(t.completed_at) : 0)));
     stats[mentee.id] = {
       totalAssigned: own.length,
       totalCompleted: completed.length,
       tasks: own,
-      hasAlert: own.length > 0 && Date.now() - lastCompletedTime > TWO_DAYS_MS,
+      hasAlert: Date.now() - Math.max(oldestPending, lastCompletedTime) > TWO_DAYS_MS,
       lastCompletedTime,
     };
   }

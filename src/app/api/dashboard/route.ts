@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
   const { profile, admin } = access.viewer;
 
   try {
-    const [myTasks, assignedTasks, mentees, mentors, users, pendingRequests, incomingRequests] = await Promise.all([
+    const [myTasks, assignedTasks, mentees, mentors, users, pendingRequests, incomingRequests, mentorships, closed] = await Promise.all([
       fetchAllRows((from, to) =>
         admin.from('tasks').select('*').eq('assigned_to', profile.id).order('id', { ascending: false }).range(from, to)
       ),
@@ -72,7 +72,16 @@ export async function GET(request: NextRequest) {
         .eq('status', 'pending')
         .order('created_at', { ascending: false })
         .then(unwrap),
+      fetchAllRows((from, to) =>
+        admin.from('mentorships').select('mentor_id').order('id', { ascending: true }).range(from, to)
+      ),
+      // Fails until add_mentor_availability.sql has been run: then everyone accepts mentees
+      admin.from('users').select('id').eq('accepting_mentees', false),
     ]);
+
+    const menteeCounts = new Map<string, number>();
+    mentorships.forEach((m: any) => menteeCounts.set(m.mentor_id, (menteeCounts.get(m.mentor_id) || 0) + 1));
+    const notAccepting = new Set((closed.data || []).map((u: any) => u.id));
 
     return NextResponse.json(
       {
@@ -81,7 +90,11 @@ export async function GET(request: NextRequest) {
         assignedTasks,
         mentees: (mentees as any[]).map((m) => m.mentee).filter(Boolean),
         mentors: (mentors as any[]).map((m) => m.mentor).filter(Boolean),
-        users,
+        users: users.map((u: any) => ({
+          ...u,
+          mentee_count: menteeCounts.get(u.id) || 0,
+          accepting: !notAccepting.has(u.id),
+        })),
         pendingRequests,
         incomingRequests,
       },

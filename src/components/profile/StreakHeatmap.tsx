@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
-import { AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Snowflake } from 'lucide-react';
 import {
   buildHeatmapGrid,
   formatShortDateLabel,
@@ -78,7 +78,9 @@ export default function StreakHeatmap({ tasks, codeforces, leetcode, isOwnProfil
 
   const streak = tasks.currentStreak;
   const best = Math.max(tasks.maxStreak, streak);
-  const atRisk = isOwnProfile && streak > 0 && !tasks.solvedToday;
+  const unsolved = isOwnProfile && streak > 0 && !tasks.solvedToday;
+  const covered = unsolved && tasks.safeToday;
+  const atRisk = unsolved && !covered;
 
   const stats: { label: string; value: ReactNode; note: string; title?: string }[] = [
     { label: 'Longest streak', value: <CountUp value={tasks.maxStreak} />, note: 'All-time best (OCD)' },
@@ -119,7 +121,7 @@ export default function StreakHeatmap({ tasks, codeforces, leetcode, isOwnProfil
       <div className="mt-5 flex-1 flex flex-col justify-between gap-5">
         <div className="rise flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
           <div className="flex items-center gap-3.5">
-            <Flame state={streak === 0 ? 'out' : atRisk ? 'low' : 'lit'} />
+            <Flame state={streak === 0 ? 'out' : unsolved ? 'low' : 'lit'} />
             <div>
               <p className="flex items-baseline gap-2">
                 <CountUp value={streak} className="stat-value-lg" />
@@ -135,6 +137,10 @@ export default function StreakHeatmap({ tasks, codeforces, leetcode, isOwnProfil
                 ) : atRisk ? (
                   <span className="inline-flex items-center gap-1.5 text-amber-700 dark:text-amber-300">
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> Complete 1 task today to keep streak
+                  </span>
+                ) : covered ? (
+                  <span className="inline-flex items-center gap-1.5 text-sky-700 dark:text-sky-300">
+                    <Snowflake className="w-3.5 h-3.5 shrink-0" /> {tasks.pendingCount > 0 ? 'A freeze covers today if you miss it' : 'Nothing is pending, so your streak is safe'}
                   </span>
                 ) : (
                   <span className="text-surface-500 dark:text-surface-400">
@@ -160,7 +166,7 @@ export default function StreakHeatmap({ tasks, codeforces, leetcode, isOwnProfil
           ))}
         </dl>
 
-        <ActivityCalendar year={year} shown={shown} source={combined ? 'combined' : 'ocd'} />
+        <ActivityCalendar year={year} shown={shown} source={combined ? 'combined' : 'ocd'} keptDays={tasks.keptDays} />
       </div>
     </InView>
   );

@@ -14,10 +14,12 @@ import MenteeModal from '@/components/dashboard/MenteeModal';
 import OverviewStrip from '@/components/dashboard/OverviewStrip';
 import PromotionModal from '@/components/dashboard/PromotionModal';
 import RequestMentorCard from '@/components/dashboard/RequestMentorCard';
+import SolveNextCard from '@/components/dashboard/SolveNextCard';
 import TaskGroupModal from '@/components/dashboard/TaskGroupModal';
 import { useEntrance } from '@/components/motion/useEntrance';
 import { getMenteeStats, groupTasks, type TaskGroup } from '@/components/dashboard/taskGroups';
 import { useDashboard } from '@/components/dashboard/useDashboard';
+import { computeStreak } from '@/lib/streaks';
 import type { UserProfile } from '@/lib/types';
 import { RefreshCw, UserPlus } from 'lucide-react';
 
@@ -36,6 +38,8 @@ export default function Dashboard() {
   );
   const taskGroups = useMemo(() => groupTasks(cohortTasks), [cohortTasks]);
   const menteeStats = useMemo(() => getMenteeStats(myMentees, menteeAllTasks), [myMentees, menteeAllTasks]);
+
+  const myStreak = useMemo(() => computeStreak(myTasks), [myTasks]);
 
   if (d.loadFailed && !profile) {
     return (
@@ -96,9 +100,12 @@ export default function Dashboard() {
           onSync={d.verify}
         />
 
+        <SolveNextCard tasks={myTasks} busyTaskId={d.togglingTaskId} onToggle={d.toggleSelfCheck} />
+
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start">
           <AssignmentsCard
             tasks={myTasks}
+            streak={myStreak}
             completedCount={completedCount}
             pendingCount={pendingCount}
             syncing={d.syncing}
@@ -112,6 +119,8 @@ export default function Dashboard() {
               mentees={myMentees}
               menteeStats={menteeStats}
               requestCount={d.incomingRequests.length}
+              accepting={profile.accepting_mentees}
+              onAcceptingChange={d.setAccepting}
               onSelect={setOpenMentee}
               onRemove={d.removeMentee}
             />
@@ -135,9 +144,10 @@ export default function Dashboard() {
             />
           )}
 
-          <div className={`grid gap-8 items-start ${canAssign ? 'md:grid-cols-2' : 'max-w-2xl mx-auto'}`}>
+          <div className={`grid grid-cols-1 gap-8 items-start ${canAssign ? 'md:grid-cols-2' : 'max-w-2xl mx-auto'}`}>
             <RequestMentorCard
               users={d.allUsers}
+              leaderboard={d.leaderboardData}
               mentors={myMentors}
               pendingRequests={d.pendingRequests}
               busyId={d.busyRequestId}

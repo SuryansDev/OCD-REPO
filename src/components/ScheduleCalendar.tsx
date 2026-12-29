@@ -18,7 +18,7 @@ interface ScheduleCalendarProps {
   onSelectDate: (date: string) => void;
   scheduledTasks: ScheduledTask[];
   allCohortTasks?: Task[];
-  allUsers?: UserProfile[];
+  allUsers?: Pick<UserProfile, 'id' | 'year'>[];
   onDeleteScheduledTask?: (id: number) => Promise<void> | void;
   deletingScheduledId?: number | null;
   isCommonMentorOrAdmin?: boolean;

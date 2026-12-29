@@ -1,6 +1,7 @@
 import type { Platform, PlatformSyncStatus, Task, UserProfile, UserStats } from './types';
 import { getDateOffsetIST, stepDateString, toISTDateString } from './dateUtils';
 import { formatCsesTaskTitle, getCsesTaskUrl } from './cses';
+import { computeStreak, type KeptBy } from './streaks';
 
 export interface RatingPoint {
   id: string;
@@ -73,6 +74,10 @@ export interface TaskAnalyticsSummary {
   currentStreak: number;
   maxStreak: number;
   lastSolveDate: string | null;
+  freezes: number;
+  daysToNextFreeze: number | null;
+  keptDays: Record<string, KeptBy>;
+  safeToday: boolean;
   byPlatform: PlatformTaskBreakdown[];
   dailyTaskCounts: Record<string, number>;
 }
@@ -271,71 +276,6 @@ export function deduplicateTasks<T extends Pick<Task, 'platform' | 'problem_slug
 }
 
 /**
- * Computes IST streak metrics from completion timestamps, mirroring syncEngine.ts.
- */
-export function computeISTStreakFromDates(
-  completedDates: string[],
-  todayIST: string,
-  existingMaxStreak = 0,
-  existingLastSolveDate: string | null = null
-): {
-  currentStreak: number;
-  maxStreak: number;
-  lastSolveDate: string | null;
-} {
-  const uniqueDates = Array.from(
-    new Set(completedDates.map((d) => toISTDateString(d)).filter(Boolean))
-  )
-    .sort()
-    .reverse();
-
-  if (uniqueDates.length === 0) {
-    return {
-      currentStreak: 0,
-      maxStreak: existingMaxStreak || 0,
-      lastSolveDate: existingLastSolveDate,
-    };
-  }
-
-  const yesterdayIST = stepDateString(todayIST, -1);
-  let currentStreak = 0;
-  let checkDate: string | null =
-    uniqueDates[0] === todayIST || uniqueDates[0] === yesterdayIST ? uniqueDates[0] : null;
-
-  if (checkDate) {
-    for (const d of uniqueDates) {
-      if (d === checkDate) {
-        currentStreak++;
-        checkDate = stepDateString(checkDate, -1);
-      } else if (d < checkDate) {
-        break;
-      }
-    }
-  }
-
-  let bestHistoricalStreak = 0;
-  let run = 0;
-  let expectedDate: string | null = null;
-  for (const d of uniqueDates) {
-    if (expectedDate === null || d !== expectedDate) {
-      run = 1;
-    } else {
-      run++;
-    }
-    if (run > bestHistoricalStreak) {
-      bestHistoricalStreak = run;
-    }
-    expectedDate = stepDateString(d, -1);
-  }
-
-  return {
-    currentStreak,
-    maxStreak: Math.max(currentStreak, bestHistoricalStreak, existingMaxStreak || 0),
-    lastSolveDate: uniqueDates[0],
-  };
-}
-
-/**
  * Computes complete task completion, velocity, platform breakdown, and streak metrics.
  */
 export function computeTaskAnalytics(
@@ -354,14 +294,12 @@ export function computeTaskAnalytics(
   const thirtyDaysAgo = stepDateString(todayIST, -29);
 
   const dailyTaskCounts: Record<string, number> = {};
-  const completedTimestamps: string[] = [];
   let completedToday = 0;
   let completedLast7Days = 0;
   let completedLast30Days = 0;
 
   for (const task of completedTasks) {
     if (task.completed_at) {
-      completedTimestamps.push(task.completed_at);
       const istDate = toISTDateString(task.completed_at);
       if (istDate) {
         dailyTaskCounts[istDate] = (dailyTaskCounts[istDate] || 0) + 1;
@@ -395,12 +333,7 @@ export function computeTaskAnalytics(
     };
   });
 
-  const streak = computeISTStreakFromDates(
-    completedTimestamps,
-    todayIST,
-    existingStats?.max_streak || 0,
-    existingStats?.last_solve_date || null
-  );
+  const streak = computeStreak(tasks, todayIST);
 
   return {
     totalAssigned,
@@ -412,9 +345,13 @@ export function computeTaskAnalytics(
     completedLast30Days,
     activeTaskDays: Object.keys(dailyTaskCounts).length,
     solvedToday: (dailyTaskCounts[todayIST] || 0) > 0,
-    currentStreak: streak.currentStreak,
-    maxStreak: streak.maxStreak,
-    lastSolveDate: streak.lastSolveDate,
+    currentStreak: streak.current,
+    maxStreak: Math.max(streak.best, existingStats?.max_streak || 0),
+    lastSolveDate: streak.lastSolveDate || existingStats?.last_solve_date || null,
+    freezes: streak.freezes,
+    daysToNextFreeze: streak.daysToNextFreeze,
+    keptDays: streak.keptDays,
+    safeToday: streak.safeToday,
     byPlatform,
     dailyTaskCounts,
   };

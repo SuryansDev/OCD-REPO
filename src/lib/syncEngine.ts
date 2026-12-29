@@ -1,14 +1,13 @@
 import { cleanCodeforcesHandle, cleanLeetCodeHandle } from './handles';
-import type { PlatformSyncStatus } from './types';
+import type { PlatformSyncStatus, Task } from './types';
 import { getDateOffsetIST, getTodayIST, toISTDateString } from './dateUtils';
 import { DEFAULT_HEADERS, fetchWithTimeout, noteCFRateLimit, resetCFPace, scheduleCFCall } from './platformFetch';
 import { addCodeforcesSubmission, createSolveIndex, leetCodeSolveIndex, type SolveIndex } from './solves';
-import { computeStreakMetricsFromDates } from './streaks';
+import { fetchAllRows } from './fetchAllRows';
+import { computeStreak, computeStreakMetrics, type StreakTask } from './streaks';
 import { rollOutSheets } from './sheets';
 import { completeSolvedTasks } from './verification';
 import { createAdminSupabaseClient } from './supabase/admin';
-
-export { computeStreakMetricsFromDates };
 
 interface CFInfoResult {
   ok: boolean;
@@ -503,27 +502,25 @@ async function rollOutScheduledTasks(supabase: any, targetDateIST?: string) {
 }
 
 // ─── Paginated DB Helpers (Immune to Supabase 1000-row cap) ──
-export async function fetchAllCompletedTasks(supabase: any): Promise<Array<{ assigned_to: string; completed_at: string }>> {
-  const allRows: Array<{ assigned_to: string; completed_at: string }> = [];
-  const PAGE_SIZE = 1000;
-  let from = 0;
+type StreakTaskRow = StreakTask & Pick<Task, 'id' | 'assigned_to'>;
 
-  while (true) {
-    const { data, error } = await supabase
-      .from('tasks')
-      .select('assigned_to, completed_at')
-      .eq('status', 'Completed')
-      .not('completed_at', 'is', null)
-      .order('id', { ascending: true })
-      .range(from, from + PAGE_SIZE - 1);
-
-    if (error || !data) break;
-    allRows.push(...data);
-    if (data.length < PAGE_SIZE) break;
-    from += PAGE_SIZE;
+/**
+ * What the streaks are worked out from, per student: everyone's tasks, or only those
+ * of `userIds`. Throws when a page is missing, because half of the tasks would look
+ * like lost streaks.
+ */
+async function fetchStreakTasks(supabase: any, userIds?: string[]): Promise<Map<string, StreakTaskRow[]>> {
+  const rows = await fetchAllRows<StreakTaskRow>((from, to) => {
+    const query = supabase.from('tasks').select('id, assigned_to, status, assigned_date, created_at, completed_at');
+    return (userIds ? query.in('assigned_to', userIds) : query).order('id', { ascending: true }).range(from, to);
+  });
+  const byUser = new Map<string, StreakTaskRow[]>();
+  for (const row of rows) {
+    const list = byUser.get(row.assigned_to);
+    if (list) list.push(row);
+    else byUser.set(row.assigned_to, [row]);
   }
-
-  return allRows;
+  return byUser;
 }
 
 export async function fetchAllUserStats(supabase: any): Promise<any[]> {
@@ -551,7 +548,7 @@ export async function fetchAllUserStats(supabase: any): Promise<any[]> {
 export async function computeUserStats(
   supabase: any,
   u: any,
-  preloadedCompletedDates?: string[],
+  preloadedTasks?: StreakTaskRow[],
   preloadedMaxStreak?: number,
   preloadedCFInfo?: CFInfoResult | null,
   preloadedExistingStats?: any
@@ -714,21 +711,12 @@ export async function computeUserStats(
   });
 
   // ── Streak calculation (IST timezone) ──
-  let completedDates = preloadedCompletedDates && [
-    ...preloadedCompletedDates,
-    ...newlyCompleted.map((t) => t.completed_at),
-  ];
-  if (completedDates === undefined) {
-    const { data: completedTasks } = await supabase
-      .from('tasks')
-      .select('completed_at')
-      .eq('assigned_to', u.id)
-      .eq('status', 'Completed')
-      .not('completed_at', 'is', null)
-      .order('completed_at', { ascending: false })
-      .range(0, 999);
-    completedDates = (completedTasks || []).map((t: any) => t.completed_at);
-  }
+  const justCompleted = new Map(newlyCompleted.map((t) => [t.id, t.completed_at]));
+  const streakTasks = preloadedTasks
+    ? preloadedTasks.map((t) =>
+        justCompleted.has(t.id) ? { ...t, status: 'Completed' as const, completed_at: justCompleted.get(t.id)! } : t
+      )
+    : (await fetchStreakTasks(supabase, [u.id])).get(u.id) || [];
 
   let existingMax = preloadedMaxStreak;
   let existingLastDate: string | null = preloadedExistingStats?.last_solve_date || null;
@@ -742,7 +730,7 @@ export async function computeUserStats(
     existingLastDate = existing?.last_solve_date || null;
   }
 
-  const streakMetrics = computeStreakMetricsFromDates(completedDates || [], existingMax || 0, existingLastDate);
+  const streakMetrics = computeStreakMetrics(streakTasks, existingMax || 0, existingLastDate);
   statsPayload.current_streak = streakMetrics.current_streak;
   statsPayload.max_streak = streakMetrics.max_streak;
   statsPayload.last_solve_date = streakMetrics.last_solve_date;
@@ -814,22 +802,16 @@ async function upsertUserStatsBatchSafely(supabase: any, payloads: Record<string
 }
 
 // ─── Instant Single-User Streak Recalculation (Zero external API) ────
+/** Also returns whether missing today would be fine, which is not stored. */
 export async function recalculateUserStreak(supabase: any, userId: string) {
-  const [{ data: completedTasks }, { data: existingRow }] = await Promise.all([
-    supabase
-      .from('tasks')
-      .select('completed_at')
-      .eq('assigned_to', userId)
-      .eq('status', 'Completed')
-      .not('completed_at', 'is', null)
-      .order('completed_at', { ascending: false })
-      .range(0, 999),
+  const [tasksByUser, { data: existingRow }] = await Promise.all([
+    fetchStreakTasks(supabase, [userId]),
     supabase.from('user_stats').select('*').eq('user_id', userId).maybeSingle(),
   ]);
 
-  const completedDates = (completedTasks || []).map((t: any) => t.completed_at);
-  const streakMetrics = computeStreakMetricsFromDates(
-    completedDates,
+  const tasks = tasksByUser.get(userId) || [];
+  const streakMetrics = computeStreakMetrics(
+    tasks,
     existingRow?.max_streak || 0,
     existingRow?.last_solve_date || null
   );
@@ -864,7 +846,7 @@ export async function recalculateUserStreak(supabase: any, userId: string) {
     );
   }
 
-  return streakMetrics;
+  return { ...streakMetrics, safe_today: computeStreak(tasks).safeToday };
 }
 
 // ─── Fast DB-Only Streak Sync for All Eligible Users (< 500ms) ──────
@@ -872,7 +854,7 @@ export async function syncAllUserStreaksFromDB(
   supabase: any,
   options?: { preloadedUsers?: any[]; preloadedStats?: any[] }
 ): Promise<{ updated: number; total: number }> {
-  const [usersRes, statsList, allCompletedTasks] = await Promise.all([
+  const [usersRes, statsList, tasksByUser] = await Promise.all([
     options?.preloadedUsers
       ? Promise.resolve({ data: options.preloadedUsers, error: null })
       : supabase
@@ -880,7 +862,7 @@ export async function syncAllUserStreaksFromDB(
           .select('id, year, roll_number, approval_status, role')
           .neq('role', 'admin'),
     options?.preloadedStats ? Promise.resolve(options.preloadedStats) : fetchAllUserStats(supabase),
-    fetchAllCompletedTasks(supabase),
+    fetchStreakTasks(supabase),
   ]);
 
   const eligibleUsers = (usersRes?.data || []).filter((u: any) => {
@@ -893,21 +875,13 @@ export async function syncAllUserStreaksFromDB(
   const existingStatsMap = new Map<string, any>();
   (statsList || []).forEach((s: any) => existingStatsMap.set(s.user_id, s));
 
-  const completedTasksByUser = new Map<string, string[]>();
-  allCompletedTasks.forEach((t) => {
-    const list = completedTasksByUser.get(t.assigned_to) || [];
-    list.push(t.completed_at);
-    completedTasksByUser.set(t.assigned_to, list);
-  });
-
   const rowsToUpsert: Record<string, any>[] = [];
   const yesterdayTimestamp = new Date(Date.now() - 86400000).toISOString();
 
   for (const u of eligibleUsers) {
     const existing = existingStatsMap.get(u.id);
-    const dates = completedTasksByUser.get(u.id) || [];
-    const streakMetrics = computeStreakMetricsFromDates(
-      dates,
+    const streakMetrics = computeStreakMetrics(
+      tasksByUser.get(u.id) || [],
       existing?.max_streak || 0,
       existing?.last_solve_date || null
     );
@@ -942,48 +916,43 @@ export async function syncAllUserStreaksFromDB(
   return { updated: rowsToUpsert.length, total: eligibleUsers.length };
 }
 
-declare global {
-  // eslint-disable-next-line no-var
-  var __ocdLastStreakSyncIST: string | undefined;
-  // eslint-disable-next-line no-var
-  var __ocdLastStreakSyncAt: number | undefined;
-}
+/** Students whose streak was already checked today by this server. */
+let checkedStreaks = { day: '', users: new Set<string>() };
 
 /**
- * Ensures IST streaks in `user_stats` are always fresh upon day rollover or stale checks
- * (runs in ~100ms, zero external API calls).
+ * Ends the streaks that ran out, for the leaderboard.
+ *
+ * A solve updates that student's streak right away, so the only thing that can
+ * change by itself is a running streak after a missed day. Only those students
+ * are read, once a day per server. The daily sync still recalculates everyone.
+ * Returns the stats with the new streaks in them.
  */
-export async function syncAllUserStreaksIfStale(
-  supabase: any,
-  options?: { preloadedUsers?: any[]; preloadedStats?: any[] }
-): Promise<boolean> {
-  const todayIST = getTodayIST();
-  const yesterdayIST = getDateOffsetIST(-1);
-  const now = Date.now();
+export async function expireStreaks(supabase: any, stats: any[]): Promise<any[]> {
+  const today = getTodayIST();
+  const yesterday = getDateOffsetIST(-1);
+  if (checkedStreaks.day !== today) checkedStreaks = { day: today, users: new Set() };
+  const { users: checked } = checkedStreaks;
 
-  const hasExpiredActiveStreak = (options?.preloadedStats || []).some(
-    (s: any) => (s.current_streak || 0) > 0 && s.last_solve_date && s.last_solve_date < yesterdayIST
+  const missedADay = stats.filter(
+    (s) => s.current_streak > 0 && s.last_solve_date && s.last_solve_date < yesterday && !checked.has(s.user_id)
   );
+  if (missedADay.length === 0) return stats;
 
-  const recentlyChecked =
-    !hasExpiredActiveStreak &&
-    globalThis.__ocdLastStreakSyncIST === todayIST &&
-    globalThis.__ocdLastStreakSyncAt &&
-    now - globalThis.__ocdLastStreakSyncAt < 30_000;
-
-  if (recentlyChecked) {
-    return false;
-  }
-
-  try {
-    await syncAllUserStreaksFromDB(supabase, options);
-    globalThis.__ocdLastStreakSyncIST = todayIST;
-    globalThis.__ocdLastStreakSyncAt = Date.now();
-    return true;
-  } catch (err) {
-    console.error('[SyncEngine] Streak refresh error:', err);
-    return false;
-  }
+  const tasksByUser = await fetchStreakTasks(supabase, missedADay.map((s) => s.user_id));
+  const changed = new Map<string, any>();
+  await Promise.all(
+    missedADay.map(async (s) => {
+      const streak = computeStreakMetrics(tasksByUser.get(s.user_id) || [], s.max_streak, s.last_solve_date);
+      // Unchanged when a freeze covered the day, or nothing was assigned
+      if (streak.current_streak !== s.current_streak || streak.last_solve_date !== s.last_solve_date) {
+        const { error } = await supabase.from('user_stats').update(streak).eq('user_id', s.user_id);
+        if (error) throw new Error(error.message);
+        changed.set(s.user_id, { ...s, ...streak });
+      }
+      checked.add(s.user_id);
+    })
+  );
+  return stats.map((s) => changed.get(s.user_id) || s);
 }
 
 // ─── Sync Single User Stats on Demand (e.g. handle update) ───
@@ -1062,20 +1031,13 @@ export async function syncLeaderboardRankings(
   }
 
   // Paginated pre-load of existing stats & ALL completed tasks (fixes 1000-row truncation!)
-  const [existingStatsList, allCompletedTasks] = await Promise.all([
+  const [existingStatsList, tasksByUser] = await Promise.all([
     fetchAllUserStats(supabase),
-    fetchAllCompletedTasks(supabase),
+    fetchStreakTasks(supabase),
   ]);
 
   const existingStatsMap = new Map<string, any>();
   existingStatsList.forEach((s: any) => existingStatsMap.set(s.user_id, s));
-
-  const completedTasksByUser = new Map<string, string[]>();
-  allCompletedTasks.forEach((t) => {
-    const list = completedTasksByUser.get(t.assigned_to) || [];
-    list.push(t.completed_at);
-    completedTasksByUser.set(t.assigned_to, list);
-  });
 
   // Phase 1 (< 0.5s): Immediately guarantee EVERY eligible user's IST streak is up to date!
   await syncAllUserStreaksFromDB(supabase, {
@@ -1144,7 +1106,6 @@ export async function syncLeaderboardRankings(
     await Promise.all(
       batch.map(async (u: any) => {
         try {
-          const userCompletedDates = completedTasksByUser.get(u.id) || [];
           const existing = existingStatsMap.get(u.id);
           const cfClean = cleanCodeforcesHandle(u.cf_handle);
           const preloadedCFInfo = cfClean ? cfInfoMap.get(cfClean.toLowerCase()) || null : null;
@@ -1152,7 +1113,7 @@ export async function syncLeaderboardRankings(
           const { statsPayload, issue } = await computeUserStats(
             supabase,
             u,
-            userCompletedDates,
+            tasksByUser.get(u.id) || [],
             existing?.max_streak || 0,
             preloadedCFInfo,
             existing

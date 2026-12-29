@@ -1,31 +1,30 @@
 'use client';
 
-import { useState } from 'react';
-import type { UserProfile } from '@/lib/types';
-import { Loader2, Clock } from 'lucide-react';
+import { useMemo } from 'react';
+import type { MentorOption, UserProfile } from '@/lib/types';
+import { Clock } from 'lucide-react';
+import MentorPicker from './MentorPicker';
+import type { MentorRatings } from './mentors';
 
-export default function RequestMentorCard({ users, mentors, pendingRequests, busyId, onRequest, onCancel }: {
-  users: UserProfile[];
+export default function RequestMentorCard({ users, leaderboard, mentors, pendingRequests, busyId, onRequest, onCancel }: {
+  users: MentorOption[];
+  /** Where the ratings come from. */
+  leaderboard: any[];
   mentors: UserProfile[];
   pendingRequests: any[];
   busyId: number | null;
   onRequest: (mentorId: string) => Promise<boolean>;
   onCancel: (requestId: number) => void;
 }) {
-  const [selectedMentorId, setSelectedMentorId] = useState('');
-  const [requesting, setRequesting] = useState(false);
-
-  const available = users.filter(
-    (u) => !mentors.some((m) => m.id === u.id) && !pendingRequests.some((r) => r.mentor_id === u.id)
+  const available = useMemo(() => {
+    const taken = new Set([...mentors.map((m) => m.id), ...pendingRequests.map((r) => r.mentor_id)]);
+    return users.filter((u) => !taken.has(u.id));
+  }, [users, mentors, pendingRequests]);
+  const ratings = useMemo(
+    () => new Map<string, MentorRatings>(leaderboard.map((e) => [e.user_id, { cf: e.cf_rating || 0, lc: e.lc_rating || 0 }])),
+    [leaderboard]
   );
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedMentorId) return;
-    setRequesting(true);
-    if (await onRequest(selectedMentorId)) setSelectedMentorId('');
-    setRequesting(false);
-  };
   return (
     <div className="card p-6 flex flex-col justify-between">
       <div>
@@ -47,24 +46,7 @@ export default function RequestMentorCard({ users, mentors, pendingRequests, bus
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-3">
-          <div className="flex gap-2">
-            <select
-              value={selectedMentorId}
-              onChange={e => setSelectedMentorId(e.target.value)}
-              className="input-field flex-1 text-sm"
-              required
-            >
-              <option value="">Select a mentor...</option>
-              {available.map(u => (
-                <option key={u.id} value={u.id}>{u.full_name} (Year: {u.year})</option>
-              ))}
-            </select>
-            <button type="submit" disabled={requesting} className="btn-secondary whitespace-nowrap">
-              {requesting ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Send Request'}
-            </button>
-          </div>
-        </form>
+        <MentorPicker mentors={available} ratings={ratings} onRequest={onRequest} />
 
         {pendingRequests.length > 0 && (
           <div className="mt-4 pt-4 border-t border-surface-100 dark:border-surface-800">

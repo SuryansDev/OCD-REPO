@@ -5,11 +5,20 @@ export const REMINDER_YEARS = ['1', '2', '3', '4'] as const;
 export const STREAK_REMINDER = 'streak_at_risk';
 
 type Student = Pick<UserProfile, 'id' | 'full_name' | 'email' | 'year' | 'role' | 'approval_status' | 'cf_handle' | 'lc_handle'>;
-type Streak = { user_id: string; current_streak?: number; last_solve_date?: string | null };
+type Streak = { user_id: string; current_streak?: number; last_solve_date?: string | null; safe_today?: boolean };
 
-/** The streak is alive, but only until midnight: the last solve was yesterday. */
+/**
+ * The streak is alive, but only until midnight: nothing solved today, a task is open
+ * and no freeze is left. After a day that was kept, the last solve is older than yesterday.
+ */
 export function isStreakAtRisk(streak: Omit<Streak, 'user_id'> | undefined, yesterday: string): boolean {
-  return Boolean(streak && (streak.current_streak || 0) > 0 && streak.last_solve_date === yesterday);
+  return Boolean(
+    streak &&
+      (streak.current_streak || 0) > 0 &&
+      streak.last_solve_date &&
+      streak.last_solve_date <= yesterday &&
+      !streak.safe_today
+  );
 }
 
 /** Students who should be reminded. A year that is not switched on is never included. */

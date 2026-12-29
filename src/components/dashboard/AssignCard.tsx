@@ -6,7 +6,7 @@ import { toast } from '@/components/Toast';
 import { CP31_SHEET_LENGTH, parseSheetLink, sheetAudiencesClash } from '@/lib/cp31';
 import { formatScheduledDateLabel, getDateOffsetIST, getTodayIST, stepDateString } from '@/lib/dateUtils';
 import { formatProblemTitle, getTaskLink } from '@/lib/taskParser';
-import type { ScheduledTask, SheetSchedule, UserProfile } from '@/lib/types';
+import type { MentorOption, ScheduledTask, SheetSchedule } from '@/lib/types';
 import { Calendar, CalendarDays, Clock, ExternalLink, Loader2, PlusCircle, Users, Link as LinkIcon } from 'lucide-react';
 import RunningSheets from './RunningSheets';
 import SheetPicker from './SheetPicker';
@@ -29,7 +29,7 @@ export default function AssignCard({
   /** Admins and common mentors, who may assign to whole years and schedule sheets. */
   isStaff: boolean;
   menteeCount: number;
-  users: UserProfile[];
+  users: MentorOption[];
   scheduledTasks: ScheduledTask[];
   cohortTasks: any[];
   taskGroups: TaskGroup[];

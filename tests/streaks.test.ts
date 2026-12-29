@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { computeStreakMetricsFromDates } from '@/lib/streaks';
+import { computeStreakMetrics } from '@/lib/streaks';
+import { solvedAt } from './fakeSupabase';
+
+const computeStreakMetricsFromDates = (dates: string[], ...rest: any[]) => computeStreakMetrics(solvedAt(dates), ...rest);
 
 describe('streaks', () => {
   beforeEach(() => void vi.useFakeTimers().setSystemTime(new Date('2026-12-23T12:00:00+05:30')));

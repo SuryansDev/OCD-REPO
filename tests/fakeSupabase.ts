@@ -47,6 +47,7 @@ export function createFakeSupabase(tables: Record<string, Row[]>) {
       delete: () => ((action = 'delete'), q),
       eq: (k: string, v: any) => (filters.push((r) => r[k] === v), q),
       neq: (k: string, v: any) => (filters.push((r) => r[k] !== v), q),
+      gte: (k: string, v: any) => (filters.push((r) => r[k] >= v), q),
       lte: (k: string, v: any) => (filters.push((r) => r[k] <= v), q),
       in: (k: string, v: any[]) => (filters.push((r) => v.includes(r[k])), q),
       not: (k: string) => (filters.push((r) => r[k] != null), q),
@@ -68,3 +69,9 @@ export function createFakeSupabase(tables: Record<string, Row[]>) {
 
   return { from, tables, failNext: (what: string) => failing.add(what) };
 }
+
+/** Tasks solved at these times, next to one that is never solved: there was always something to do. */
+export const solvedAt = (times: string[]) => [
+  { status: 'Pending' as const, assigned_date: '2026-01-01', created_at: '2026-01-01T06:00:00Z', completed_at: null },
+  ...times.map((t) => ({ status: 'Completed' as const, assigned_date: t.slice(0, 10), created_at: t, completed_at: t })),
+];

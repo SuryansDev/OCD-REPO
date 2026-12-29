@@ -7,7 +7,7 @@ import { createMailer, isMailerConfigured } from './mailer';
 export interface ReminderResult {
   sent: number;
   failed: number;
-  /** Solved something today that had not been synced yet, so no email was needed. */
+  /** Solved something today that had not been synced yet, or would keep the streak anyway, so no email was needed. */
   alreadySolved: number;
   partial: boolean;
   message: string;
@@ -63,7 +63,11 @@ export async function sendStreakReminders(
   const remind = async (student: (typeof candidates)[number]) => {
     // They may have solved something today without opening the site.
     await verifyUserTasks(supabase, student).catch(() => null);
-    const streak = await recalculateUserStreak(supabase, student.id);
+    const streak = await recalculateUserStreak(supabase, student.id).catch(() => null);
+    if (!streak) {
+      result.failed++;
+      return;
+    }
     if (!isStreakAtRisk(streak, yesterday)) {
       result.alreadySolved++;
       return;
