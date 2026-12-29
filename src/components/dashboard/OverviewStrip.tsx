@@ -1,14 +1,16 @@
 'use client';
 
 import CountUp from '@/components/motion/CountUp';
-import type { UserProfile } from '@/lib/types';
+import type { Task, UserProfile } from '@/lib/types';
 import { Loader2, CheckCircle2, Clock, Flame, Users, Sparkles } from 'lucide-react';
+import SolveNextLink from './SolveNextLink';
 
-export default function OverviewStrip({ profile, taskCount, completedCount, pendingCount, streak, menteeCount, mentorCount, syncing, onSync }: {
+export default function OverviewStrip({ profile, taskCount, completedCount, pendingCount, nextTask, streak, menteeCount, mentorCount, syncing, onSync }: {
   profile: UserProfile | null;
   taskCount: number;
   completedCount: number;
   pendingCount: number;
+  nextTask: Task | null;
   streak: { current_streak?: number; max_streak?: number } | null;
   menteeCount: number;
   mentorCount: number;
@@ -39,18 +41,21 @@ export default function OverviewStrip({ profile, taskCount, completedCount, pend
         </div>
 
         {pendingCount > 0 && (
-          <button
-            onClick={onSync}
-            disabled={syncing}
-            className="btn-secondary py-2 px-4 text-xs self-start sm:self-auto"
-          >
-            {syncing ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-brand-600 dark:text-brand-400" />
-            ) : (
-              <Sparkles className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400" />
-            )}
-            {syncing ? 'Verifying submissions…' : 'Quick Sync'}
-          </button>
+          <div className="flex items-center gap-2 min-w-0">
+            {nextTask && <SolveNextLink task={nextTask} />}
+            <button
+              onClick={onSync}
+              disabled={syncing}
+              className="btn-secondary py-2 px-4 text-xs shrink-0"
+            >
+              {syncing ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-brand-600 dark:text-brand-400" />
+              ) : (
+                <Sparkles className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400" />
+              )}
+              {syncing ? 'Verifying submissions…' : 'Quick Sync'}
+            </button>
+          </div>
         )}
       </div>
 

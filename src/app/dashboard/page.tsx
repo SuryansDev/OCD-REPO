@@ -14,10 +14,9 @@ import MenteeModal from '@/components/dashboard/MenteeModal';
 import OverviewStrip from '@/components/dashboard/OverviewStrip';
 import PromotionModal from '@/components/dashboard/PromotionModal';
 import RequestMentorCard from '@/components/dashboard/RequestMentorCard';
-import SolveNextCard from '@/components/dashboard/SolveNextCard';
 import TaskGroupModal from '@/components/dashboard/TaskGroupModal';
 import { useEntrance } from '@/components/motion/useEntrance';
-import { getMenteeStats, groupTasks, type TaskGroup } from '@/components/dashboard/taskGroups';
+import { getMenteeStats, groupTasks, pickNextTask, type TaskGroup } from '@/components/dashboard/taskGroups';
 import { useDashboard } from '@/components/dashboard/useDashboard';
 import { computeStreak } from '@/lib/streaks';
 import type { UserProfile } from '@/lib/types';
@@ -40,6 +39,7 @@ export default function Dashboard() {
   const menteeStats = useMemo(() => getMenteeStats(myMentees, menteeAllTasks), [myMentees, menteeAllTasks]);
 
   const myStreak = useMemo(() => computeStreak(myTasks), [myTasks]);
+  const nextTask = useMemo(() => pickNextTask(myTasks), [myTasks]);
 
   if (d.loadFailed && !profile) {
     return (
@@ -93,14 +93,13 @@ export default function Dashboard() {
           taskCount={myTasks.length}
           completedCount={completedCount}
           pendingCount={pendingCount}
+          nextTask={nextTask}
           streak={d.leaderboardData.find((entry) => entry.user_id === profile.id) || null}
           menteeCount={myMentees.length}
           mentorCount={myMentors.length}
           syncing={d.syncing}
           onSync={d.verify}
         />
-
-        <SolveNextCard tasks={myTasks} busyTaskId={d.togglingTaskId} onToggle={d.toggleSelfCheck} />
 
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start">
           <AssignmentsCard

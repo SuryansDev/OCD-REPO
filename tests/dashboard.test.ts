@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { findMentors } from '@/components/dashboard/mentors';
-import { getMenteeStats, pickNextTasks } from '@/components/dashboard/taskGroups';
+import { getMenteeStats, pickNextTask } from '@/components/dashboard/taskGroups';
 import { createFakeSupabase } from './fakeSupabase';
 
 const viewer = vi.hoisted(() => ({ current: null as any }));
@@ -27,17 +27,18 @@ describe('the inactive flag', () => {
 
 describe('solve next', () => {
   const at = (assigned_date: string, over = {}) => task({ assigned_date, ...over }) as any;
-  const labels = (tasks: any[]) => pickNextTasks(tasks, '2026-12-29').map((p) => [p.label, p.task.assigned_date]);
+  const next = (...tasks: any[]) => pickNextTask(tasks)?.assigned_date ?? null;
 
-  it('shows today’s question and the one waiting longest', () => {
-    expect(labels([at('2026-12-20'), at('2026-12-29'), at('2026-12-10'), at('2026-12-01', { status: 'Completed' })])).toEqual([
-      ['Today’s question', '2026-12-29'],
-      ['Waiting longest', '2026-12-10'],
-    ]);
+  it('picks the newest pending question, whatever the order', () => {
+    expect(next(at('2026-12-20'), at('2026-12-28'), at('2026-12-10'), at('2026-12-29', { status: 'Completed' }))).toBe('2026-12-28');
   });
-  it('shows a single task once, and none when all are done', () => {
-    expect(labels([at('2026-12-20')])).toEqual([['Latest question', '2026-12-20']]);
-    expect(labels([at('2026-12-20', { status: 'Completed' })])).toEqual([]);
+  it('picks the last one added when two share a day', () => {
+    const [first, second] = [at('2026-12-28'), at('2026-12-28')];
+    expect(pickNextTask([second, first])).toBe(second);
+  });
+  it('picks nothing when all are done or none exist', () => {
+    expect(next(at('2026-12-20', { status: 'Completed' }))).toBeNull();
+    expect(next()).toBeNull();
   });
 });
 

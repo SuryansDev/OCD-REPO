@@ -13,16 +13,13 @@ export function mergeDuplicateTasks(tasks: any[]): any[] {
   return Array.from(byKey.values());
 }
 
-/** The newest pending task, and the one that has waited longest. */
-export function pickNextTasks(tasks: Task[], today: string): { label: string; task: Task }[] {
-  const pending = tasks
-    .filter((t) => t.status !== 'Completed')
-    .sort((a, b) => a.assigned_date.localeCompare(b.assigned_date) || a.id - b.id);
-  if (pending.length === 0) return [];
-  const newest = pending[pending.length - 1];
-  const picks = [{ label: newest.assigned_date === today ? 'Today’s question' : 'Latest question', task: newest }];
-  if (pending.length > 1) picks.push({ label: 'Waiting longest', task: pending[0] });
-  return picks;
+/** The newest pending task, or null when everything is done. */
+export function pickNextTask(tasks: Task[]): Task | null {
+  return tasks.reduce<Task | null>((best, t) => {
+    if (t.status === 'Completed') return best;
+    const newer = best && (t.assigned_date.localeCompare(best.assigned_date) || t.id - best.id) > 0;
+    return !best || newer ? t : best;
+  }, null);
 }
 
 export interface TaskGroup {
