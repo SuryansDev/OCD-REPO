@@ -6,7 +6,7 @@ import { addCodeforcesSubmission, createSolveIndex, leetCodeSolveIndex, type Sol
 import { fetchAllRows } from './fetchAllRows';
 import { computeStreak, computeStreakMetrics, type StreakTask } from './streaks';
 import { rollOutSheets } from './sheets';
-import { completeSolvedTasks } from './verification';
+import { checkAtCoder, completeSolvedTasks } from './verification';
 import { createAdminSupabaseClient } from './supabase/admin';
 
 interface CFInfoResult {
@@ -674,7 +674,14 @@ export async function computeUserStats(
     };
   };
 
-  const [cfOutcome, lcOutcome] = await Promise.all([cfTask(), lcTask()]);
+  const [cfOutcome, lcOutcome, atcoder] = await Promise.all([
+    cfTask(),
+    lcTask(),
+    checkAtCoder(supabase, u).catch((err) => {
+      console.error(`[SyncEngine] Could not check AtCoder for ${u.id}:`, err);
+      return { solves: undefined };
+    }),
+  ]);
   const cfStatus = cfOutcome.status;
   const cfErrorMsg = cfOutcome.errorMsg;
   const lcStatus = lcOutcome.status;
@@ -701,10 +708,10 @@ export async function computeUserStats(
   }
 
   // ── Complete pending tasks the student has already solved ──
-  // Uses the submissions downloaded above, so this costs no extra platform requests.
   const newlyCompleted = await completeSolvedTasks(supabase, u.id, {
     Codeforces: cfSolves,
     LeetCode: lcSolves,
+    AtCoder: atcoder.solves,
   }).catch((err) => {
     console.error(`[SyncEngine] Could not verify tasks of ${u.id}:`, err);
     return [];

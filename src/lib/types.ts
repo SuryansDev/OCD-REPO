@@ -1,6 +1,6 @@
 export type UserRole = 'admin' | 'common_mentor' | 'user';
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected';
-export type Platform = 'Codeforces' | 'LeetCode' | 'YouTube' | 'CSES';
+export type Platform = 'Codeforces' | 'LeetCode' | 'AtCoder' | 'YouTube' | 'CSES';
 export type ContestPlatform = 'Codeforces' | 'AtCoder' | 'CodeChef' | 'LeetCode';
 export type ContestPhase = 'live' | 'upcoming';
 export type TaskStatus = 'Pending' | 'Completed';
@@ -83,6 +83,8 @@ export interface UserProfile {
   roll_number: string | null;
   cf_handle: string | null;
   lc_handle: string | null;
+  /** Missing until add_atcoder_and_submissions.sql has been run. */
+  atcoder_handle?: string | null;
   created_at: string;
   just_promoted?: boolean;
   /** Missing until add_mentor_availability.sql has been run. */

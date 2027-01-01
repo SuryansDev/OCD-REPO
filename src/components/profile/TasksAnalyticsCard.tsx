@@ -32,6 +32,7 @@ const PREVIEW_COUNT = 8;
 const PLATFORM_BAR: Record<Platform, { fill: string; track: string }> = {
   LeetCode: { fill: 'bg-amber-500', track: 'bg-amber-500/[0.18]' },
   Codeforces: { fill: 'bg-blue-500', track: 'bg-blue-500/[0.18]' },
+  AtCoder: { fill: 'bg-violet-500', track: 'bg-violet-500/[0.18]' },
   CSES: { fill: 'bg-teal-500', track: 'bg-teal-500/[0.18]' },
   YouTube: { fill: 'bg-red-500', track: 'bg-red-500/[0.18]' },
 };

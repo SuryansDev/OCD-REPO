@@ -20,7 +20,8 @@ import { useSpotlight } from '@/components/profile/ui/useSpotlight';
 import { tierColor } from '@/components/profile/rating/scale';
 import { toast } from '@/components/Toast';
 import { clearDashboardCache, getDashboardCache, updateCachedProfile } from '@/lib/dashboardCache';
-import { cleanCodeforcesHandle, cleanLeetCodeHandle } from '@/lib/handles';
+import { cleanAtCoderHandle, cleanCodeforcesHandle, cleanLeetCodeHandle } from '@/lib/handles';
+import { hasAtCoderField } from '@/lib/judge';
 import { getPageCache, setPageCache } from '@/lib/pageCache';
 import { getProfileTodayIST, type ProfileAnalyticsPayload } from '@/lib/profileAnalytics';
 import { getLeaderboardTier, useRatingColorPreference } from '@/lib/ratingColors';
@@ -244,6 +245,7 @@ function ProfileContent({ targetUserId }: { targetUserId: string | null }) {
   const fields: HandleFields = {
     lc: edits.lc ?? profile?.lc_handle ?? '',
     cf: edits.cf ?? profile?.cf_handle ?? '',
+    at: edits.at ?? profile?.atcoder_handle ?? '',
     contact: edits.contact ?? profile?.contact_number ?? '',
   };
 
@@ -252,6 +254,7 @@ function ProfileContent({ targetUserId }: { targetUserId: string | null }) {
       canEdit &&
       ((cleanLeetCodeHandle(fields.lc) || '') !== (cleanLeetCodeHandle(profile.lc_handle) || '') ||
         (cleanCodeforcesHandle(fields.cf) || '') !== (cleanCodeforcesHandle(profile.cf_handle) || '') ||
+        cleanAtCoderHandle(fields.at) !== cleanAtCoderHandle(profile.atcoder_handle) ||
         fields.contact.trim() !== (profile.contact_number || ''))
   );
 
@@ -264,6 +267,8 @@ function ProfileContent({ targetUserId }: { targetUserId: string | null }) {
     const saved = {
       lc_handle: cleanLeetCodeHandle(fields.lc) || null,
       cf_handle: cleanCodeforcesHandle(fields.cf) || null,
+      // Only once the database has a place for it
+      ...(hasAtCoderField(profile) ? { atcoder_handle: cleanAtCoderHandle(fields.at) || null } : {}),
       contact_number: fields.contact.trim() || null,
     };
 

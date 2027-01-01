@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic';
 const SELF_CHECK_PLATFORMS = ['YouTube', 'CSES'];
 
 // POST /api/tasks/self-check — tick or untick one of my CSES / YouTube tasks.
-// Codeforces and LeetCode tasks can only be completed by verification.
+// Codeforces, LeetCode and AtCoder tasks can only be completed by verification.
 export async function POST(request: NextRequest) {
   const access = await getViewer(request);
   if ('denied' in access) return access.denied;

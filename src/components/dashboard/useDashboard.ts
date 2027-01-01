@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useIsomorphicLayoutEffect } from '@/components/motion/useIsomorphicLayoutEffect';
 import { toast } from '@/components/Toast';
+import { listenToExtension } from '@/lib/bridge/messages';
 import { EMPTY_DASHBOARD, getDashboardCache, setDashboardCache, type DashboardData } from '@/lib/dashboardCache';
 import { createClient } from '@/lib/supabase/client';
 import type { SheetSchedule, Task } from '@/lib/types';
@@ -151,7 +152,7 @@ export function useDashboard() {
     (async () => {
       const core = await refresh();
       const canVerify = core?.myTasks.some(
-        (t: Task) => t.status === 'Pending' && (t.platform === 'Codeforces' || t.platform === 'LeetCode')
+        (t: Task) => t.status === 'Pending' && ['Codeforces', 'LeetCode', 'AtCoder'].includes(t.platform)
       );
       if (left || !canVerify || !claimAutoVerify(core.profile.id)) return;
 
@@ -168,6 +169,27 @@ export function useDashboard() {
       left = true;
     };
   }, [refresh, celebrate]);
+
+  // The extension reports solves by itself, also those made on the judges' own pages
+  useEffect(
+    () =>
+      listenToExtension((message) => {
+        if (message.type !== 'synced' || message.completed <= 0) return;
+        celebrate();
+        toast.success(message.completed === 1 ? 'Assignment Completed!' : `${message.completed} Assignments Completed!`, 'Your solves were synced automatically.');
+        refresh();
+      }),
+    [celebrate, refresh]
+  );
+
+  // Back from a solve page to a copy the browser kept: it may be out of date
+  useEffect(() => {
+    const onShow = (event: PageTransitionEvent) => {
+      if (event.persisted) refresh();
+    };
+    window.addEventListener('pageshow', onShow);
+    return () => window.removeEventListener('pageshow', onShow);
+  }, [refresh]);
 
   const verify = async () => {
     setSyncing(true);

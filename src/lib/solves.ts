@@ -1,5 +1,9 @@
 import { cleanCodeforcesHandle, cleanLeetCodeHandle } from './handles';
-import { DEFAULT_HEADERS, fetchWithTimeout, noteCFRateLimit, scheduleCFCall } from './platformFetch';
+import { atCoderTask, type JudgeSubmission } from './judge';
+import { fetchAtCoderSubmissions, fetchCodeforcesPage, type SolveStatus } from './judgeFeed';
+import { DEFAULT_HEADERS, fetchWithTimeout } from './platformFetch';
+
+export type { SolveStatus };
 
 /**
  * Accepted submissions of one student on one platform, with the time of each
@@ -10,13 +14,6 @@ export interface SolveIndex {
   /** Codeforces only: the same problem has two ids when a round runs in Div. 1 and Div. 2. */
   byName: Map<string, Array<{ contestId: number; at: number }>>;
 }
-
-/**
- * ok           the platform answered
- * unavailable  it is down, slow or rate limiting us: say so, never "keep solving"
- * not_found    the handle does not exist or its submissions are private
- */
-export type SolveStatus = 'ok' | 'unavailable' | 'not_found';
 
 export interface SolveResult {
   status: SolveStatus;
@@ -82,39 +79,48 @@ export async function fetchCodeforcesSolves(rawHandle: string, wantedIds: string
   const wanted = wantedIds.map(normalizeCodeforcesId);
 
   for (let page = 0; page < CF_MAX_PAGES; page++) {
-    const url =
-      `https://codeforces.com/api/user.status?handle=${encodeURIComponent(handle)}` +
-      `&from=${page * CF_PAGE_SIZE + 1}&count=${CF_PAGE_SIZE}`;
-
-    let rows: any[] | null = null;
-    for (let attempt = 0; attempt < 3 && !rows; attempt++) {
-      if (attempt > 0) await new Promise((r) => setTimeout(r, 500 * attempt));
-      try {
-        const res = await scheduleCFCall(() =>
-          fetchWithTimeout(url, { headers: DEFAULT_HEADERS, cache: 'no-store' }, 10_000)
-        );
-        const data = await res.json().catch(() => null);
-        const comment = String(data?.comment || '').toLowerCase();
-        if (comment.includes('limit')) {
-          noteCFRateLimit();
-        } else if (comment.includes('not found')) {
-          return { status: 'not_found', solves };
-        } else if (data?.status === 'OK' && Array.isArray(data.result)) {
-          rows = data.result;
-        }
-      } catch {
-        // timeout or network error: try again
-      }
-    }
-
+    const { status, rows } = await fetchCodeforcesPage(handle, page * CF_PAGE_SIZE + 1, CF_PAGE_SIZE);
     // Keep whatever earlier pages found, but report that the check is incomplete.
-    if (!rows) return { status: 'unavailable', solves };
+    if (status !== 'ok') return { status, solves };
 
     rows.forEach((sub) => addCodeforcesSubmission(solves, sub));
     if (rows.length < CF_PAGE_SIZE || wanted.every((id) => solves.byId.has(id))) break;
   }
 
   return { status: 'ok', solves };
+}
+
+export function judgeSolveIndex(submissions: JudgeSubmission[]): SolveIndex {
+  const index = createSolveIndex();
+  for (const { platform, problemId, verdict, name, at } of submissions) {
+    if (verdict !== 'AC') continue;
+    if (platform === 'AtCoder') {
+      push(index.byId, atCoderTask(problemId), at);
+    } else {
+      push(index.byId, normalizeCodeforcesId(problemId), at);
+      if (name) push(index.byName, normalizeTitle(name), { contestId: parseInt(problemId, 10), at });
+    }
+  }
+  return index;
+}
+
+/**
+ * Reads what was submitted since `since` (Unix seconds), usually the day the oldest
+ * open task was assigned. Only if a task was not solved in that time, the submissions
+ * before it are read too: it may have been solved before it was assigned.
+ */
+export async function fetchAtCoderSolves(
+  rawHandle: string,
+  wantedIds: string[],
+  since: number
+): Promise<SolveResult & { submissions: JudgeSubmission[] }> {
+  const recent = await fetchAtCoderSubmissions(rawHandle, since);
+  const solves = judgeSolveIndex(recent.submissions);
+  const result = { status: recent.status, submissions: recent.submissions, solves };
+  if (recent.status !== 'ok' || wantedIds.every((id) => solves.byId.has(atCoderTask(id)))) return result;
+
+  const older = await fetchAtCoderSubmissions(rawHandle, 0, { until: since });
+  return { ...result, status: older.status, solves: judgeSolveIndex([...older.submissions, ...recent.submissions]) };
 }
 
 /**

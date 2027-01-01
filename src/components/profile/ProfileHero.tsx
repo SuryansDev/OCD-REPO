@@ -4,8 +4,10 @@ import type { ReactNode } from 'react';
 import { ArrowUpRight, Pencil, Plus, RefreshCw } from 'lucide-react';
 import PlatformLogo from '@/components/PlatformLogo';
 import {
+  cleanAtCoderHandle,
   cleanCodeforcesHandle,
   cleanLeetCodeHandle,
+  getAtCoderProfileUrl,
   getCodeforcesProfileUrl,
   getLeetCodeProfileUrl,
 } from '@/lib/handles';
@@ -73,7 +75,7 @@ const QUIET_SURFACE =
   'bg-white/80 dark:bg-white/[0.05] shadow-[0_0_0_1px_rgba(15,23,42,0.1),0_1px_2px_rgba(15,23,42,0.05)] dark:shadow-[0_0_0_1px_rgba(255,255,255,0.1)] text-surface-800 dark:text-surface-100 hover:bg-surface-50 dark:hover:bg-white/[0.1] hover:shadow-[0_0_0_1px_rgba(15,23,42,0.2),0_1px_2px_rgba(15,23,42,0.05)] dark:hover:shadow-[0_0_0_1px_rgba(255,255,255,0.18)]';
 
 interface HandleProps {
-  platform: 'LeetCode' | 'Codeforces';
+  platform: 'LeetCode' | 'Codeforces' | 'AtCoder';
   url: string | null;
   handle: string | null;
   sync?: { status: string; errorMsg?: string | null };
@@ -227,6 +229,8 @@ export default function ProfileHero({
             pending={loading}
             onLink={canEdit ? onEdit : undefined}
           />
+          {/* Optional and without stats to sync: shown only when there is one */}
+          <Handle platform="AtCoder" url={getAtCoderProfileUrl(profile.atcoder_handle)} handle={cleanAtCoderHandle(profile.atcoder_handle)} pending={false} />
         </>
       }
       actions={

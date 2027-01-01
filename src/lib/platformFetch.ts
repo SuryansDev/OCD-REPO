@@ -1,5 +1,5 @@
 /**
- * Shared HTTP helpers for talking to Codeforces and LeetCode.
+ * Shared HTTP helpers for talking to Codeforces, LeetCode and AtCoder Problems.
  */
 
 export const DEFAULT_HEADERS = {
@@ -47,4 +47,20 @@ export function noteCFRateLimit() {
 
 export function resetCFPace() {
   cfMinGapMs = CF_BASE_GAP_MS;
+}
+
+// ─── AtCoder Problems (kenkoooo.com) Request Pacer ──────────
+// A volunteer runs it and asks for at most about one request per second.
+const ATCODER_GAP_MS = 1000;
+let atcoderQueue: Promise<any> = Promise.resolve();
+let atcoderLastStartMs = 0;
+
+export function scheduleAtCoderCall<T>(fn: () => Promise<T>): Promise<T> {
+  const turn = atcoderQueue.then(async () => {
+    const waitMs = atcoderLastStartMs + ATCODER_GAP_MS - Date.now();
+    if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
+    atcoderLastStartMs = Date.now();
+  });
+  atcoderQueue = turn;
+  return turn.then(fn);
 }

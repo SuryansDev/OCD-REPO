@@ -3,7 +3,8 @@
 import type { CSSProperties } from 'react';
 import { ArrowUpRight, Phone } from 'lucide-react';
 import PlatformLogo from '@/components/PlatformLogo';
-import { cleanCodeforcesHandle, cleanLeetCodeHandle, getCodeforcesProfileUrl, getLeetCodeProfileUrl } from '@/lib/handles';
+import { cleanAtCoderHandle, cleanCodeforcesHandle, cleanLeetCodeHandle, getAtCoderProfileUrl, getCodeforcesProfileUrl, getLeetCodeProfileUrl } from '@/lib/handles';
+import { hasAtCoderField } from '@/lib/judge';
 import type { ProfileAnalyticsPayload } from '@/lib/profileAnalytics';
 import type { UserProfile } from '@/lib/types';
 import AccountFacts from './settings/AccountFacts';
@@ -38,6 +39,7 @@ function HandleNote({ href, name, handle, saved }: { href: string | null; name: 
 export interface HandleFields {
   lc: string;
   cf: string;
+  at: string;
   contact: string;
 }
 
@@ -94,12 +96,18 @@ export default function PersonalTab({
   const cf = cleanCodeforcesHandle(fields.cf);
   const savedLc = cleanLeetCodeHandle(profile.lc_handle);
   const savedCf = cleanCodeforcesHandle(profile.cf_handle);
+  const at = cleanAtCoderHandle(fields.at);
+  const savedAt = cleanAtCoderHandle(profile.atcoder_handle);
+  // The column is missing until its migration has been run
+  const hasAtCoder = hasAtCoderField(profile);
   const lcEdited = lc !== savedLc;
   const cfEdited = cf !== savedCf;
+  const atEdited = hasAtCoder && at !== savedAt;
   const contactEdited = fields.contact.trim() !== (profile.contact_number || '');
   const changed = [
     lcEdited && 'LeetCode username',
     cfEdited && 'Codeforces handle',
+    atEdited && 'AtCoder username',
     contactEdited && 'Mobile number',
   ].filter((name): name is string => Boolean(name));
   // Saved, and the stats of the new handles are on their way
@@ -159,6 +167,21 @@ export default function PersonalTab({
               <HandleNote href={getCodeforcesProfileUrl(cf)} name="Codeforces" handle={cf} saved={savedCf} />
             </TextField>
 
+            {hasAtCoder && (
+              <TextField
+                id="profile-at"
+                label="AtCoder username"
+                help="Optional, for AtCoder questions"
+                icon={<PlatformLogo platform="AtCoder" framed className="h-5 w-5" />}
+                status={<SyncStatus edited={atEdited} />}
+                value={fields.at}
+                placeholder="e.g. tourist"
+                onChange={(next) => onChange({ at: next })}
+              >
+                <HandleNote href={getAtCoderProfileUrl(at)} name="AtCoder" handle={at} saved={savedAt} />
+              </TextField>
+            )}
+
             <TextField
               id="profile-contact"
               label="Mobile number"
@@ -180,7 +203,7 @@ export default function PersonalTab({
             saved={saveSuccess}
             error={saveError}
             saveLabel={isOwnProfile ? 'Save changes' : `Save ${profile.full_name?.split(' ')[0] || 'User'}'s handles`}
-            onDiscard={() => onChange({ lc: profile.lc_handle ?? '', cf: profile.cf_handle ?? '', contact: profile.contact_number ?? '' })}
+            onDiscard={() => onChange({ lc: profile.lc_handle ?? '', cf: profile.cf_handle ?? '', at: profile.atcoder_handle ?? '', contact: profile.contact_number ?? '' })}
           />
         </form>
       </section>

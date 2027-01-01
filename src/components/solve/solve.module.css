@@ -1,0 +1,25 @@
+/* The page keeps clear of the extension's panel. A window too small for both keeps a readable
+   strip of the statement, and the panel lies over the rest. */
+.page {
+  min-height: 100vh;
+  padding-right: max(0px, min(var(--cf-side-editor-width, 0px), 100vw - 340px));
+}
+
+/* What fits depends on the room the panel leaves, not on the window */
+.column {
+  container: solve / inline-size;
+}
+
+.wide {
+  display: none;
+}
+
+@container solve (min-width: 620px) {
+  .wide {
+    display: inline-flex;
+  }
+
+  .narrow {
+    display: none;
+  }
+}

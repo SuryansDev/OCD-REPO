@@ -2,6 +2,7 @@ import type { Platform, PlatformSyncStatus, Task, UserProfile, UserStats } from 
 import { getDateOffsetIST, stepDateString, toISTDateString } from './dateUtils';
 import { formatCsesTaskTitle, getCsesTaskUrl } from './cses';
 import { computeStreak, type KeptBy } from './streaks';
+import { formatAtCoderTitle, getTaskLink } from './taskParser';
 
 export interface RatingPoint {
   id: string;
@@ -198,7 +199,7 @@ export interface ProfileAnalyticsPayload {
   fromCache?: boolean;
 }
 
-const PLATFORMS_ORDER: Platform[] = ['LeetCode', 'Codeforces', 'CSES', 'YouTube'];
+const PLATFORMS_ORDER: Platform[] = ['LeetCode', 'Codeforces', 'AtCoder', 'CSES', 'YouTube'];
 
 const MONTH_SHORT_NAMES = [
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
@@ -223,6 +224,9 @@ export function getProfileTaskLink(task: { platform: string; problem_slug_or_id:
       return `https://codeforces.com/problemset/problem/${parts[0]}/${parts[1]}`;
     }
     return `https://codeforces.com/problemset/problem/${cleanId}`;
+  }
+  if (task.platform === 'AtCoder') {
+    return getTaskLink(task);
   }
   if (task.platform === 'YouTube') {
     return `https://www.youtube.com/watch?v=${cleanId}`;
@@ -250,6 +254,9 @@ export function formatProfileTaskTitle(slugOrId: string, platform: string): stri
   }
   if (platform === 'CSES') {
     return formatCsesTaskTitle(cleanSlug);
+  }
+  if (platform === 'AtCoder') {
+    return formatAtCoderTitle(cleanSlug);
   }
   return cleanSlug;
 }
@@ -331,7 +338,7 @@ export function computeTaskAnalytics(
       pending,
       completionRate: bucket.total > 0 ? Math.round((bucket.completed / bucket.total) * 100) : 0,
     };
-  });
+  }).filter((p) => p.platform !== 'AtCoder' || p.total > 0); // Not every mentor assigns AtCoder
 
   const streak = computeStreak(tasks, todayIST);
 

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { parseTaskLink } from '@/lib/taskParser';
 import { getTodayIST, getDateOffsetIST } from '@/lib/dateUtils';
 import { rollOutDueTasks } from '@/lib/syncEngine';
+import { describeTaskError } from '@/lib/server/setup';
 import { getViewer } from '@/lib/server/viewer';
 
 export const dynamic = 'force-dynamic';
@@ -177,7 +178,7 @@ export async function POST(request: NextRequest) {
 
     if (schedError) {
       return NextResponse.json(
-        { error: `Failed to schedule task: ${schedError.message}` },
+        { error: describeTaskError(schedError, parsed.platform, 'Failed to schedule task') },
         { status: 500 }
       );
     }
@@ -233,7 +234,7 @@ export async function POST(request: NextRequest) {
 
   if (insertError) {
     return NextResponse.json(
-      { error: `Failed to create tasks: ${insertError.message}` },
+      { error: describeTaskError(insertError, parsed.platform, 'Failed to create tasks') },
       { status: 500 }
     );
   }

@@ -6,7 +6,7 @@ import { describeVerification, verifyUserTasks } from '@/lib/verification';
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
-// POST /api/verify — check my pending tasks against Codeforces and LeetCode
+// POST /api/verify — check my pending tasks against Codeforces, LeetCode and AtCoder
 export async function POST(request: NextRequest) {
   const access = await getViewer(request);
   if ('denied' in access) return access.denied;

@@ -1,8 +1,11 @@
 import { getCp31Problem } from './cp31';
 import { toISTDateString } from './dateUtils';
 import { fetchAllRows } from './fetchAllRows';
-import { cleanCodeforcesHandle, cleanLeetCodeHandle } from './handles';
+import { cleanAtCoderHandle, cleanCodeforcesHandle, cleanLeetCodeHandle } from './handles';
+import { atCoderTask } from './judge';
+import { getUnconfirmed, recheckAtCoder, recheckFrom, settleUnconfirmed } from './judgeSubmissions';
 import {
+  fetchAtCoderSolves,
   fetchCodeforcesSolves,
   fetchLeetCodeSolves,
   normalizeCodeforcesId,
@@ -12,8 +15,10 @@ import {
   type SolveStatus,
 } from './solves';
 import type { Task } from './types';
+import { istMidnight } from './weekly';
 
-export type VerifiedPlatform = 'Codeforces' | 'LeetCode';
+export type VerifiedPlatform = 'Codeforces' | 'LeetCode' | 'AtCoder';
+const VERIFIED_PLATFORMS: VerifiedPlatform[] = ['Codeforces', 'LeetCode', 'AtCoder'];
 export type PlatformCheck = { platform: VerifiedPlatform; pending: number; status: SolveStatus | 'missing_handle' };
 type PendingTask = Pick<Task, 'id' | 'platform' | 'problem_slug_or_id' | 'assigned_date' | 'created_at'>;
 export type CompletedTask = PendingTask & { completed_at: string };
@@ -25,6 +30,9 @@ const SISTER_CONTEST_DISTANCE = 2;
 export function findSolveTimes(task: Pick<Task, 'platform' | 'problem_slug_or_id'>, solves: SolveIndex): number[] {
   if (task.platform === 'LeetCode') {
     return solves.byId.get(normalizeLeetCodeSlug(task.problem_slug_or_id)) || [];
+  }
+  if (task.platform === 'AtCoder') {
+    return solves.byId.get(atCoderTask(task.problem_slug_or_id)) || [];
   }
 
   const id = normalizeCodeforcesId(task.problem_slug_or_id);
@@ -69,14 +77,14 @@ export function matchSolvedTasks(
   });
 }
 
-async function fetchPendingTasks(supabase: any, userId: string): Promise<PendingTask[]> {
+async function fetchPendingTasks(supabase: any, userId: string, platforms = VERIFIED_PLATFORMS): Promise<PendingTask[]> {
   return fetchAllRows((from, to) =>
     supabase
       .from('tasks')
       .select('id, platform, problem_slug_or_id, assigned_date, created_at')
       .eq('assigned_to', userId)
       .eq('status', 'Pending')
-      .in('platform', ['Codeforces', 'LeetCode'])
+      .in('platform', platforms)
       .order('id', { ascending: true })
       .range(from, to)
   );
@@ -110,15 +118,56 @@ export async function completeSolvedTasks(
   userId: string,
   solves: Partial<Record<VerifiedPlatform, SolveIndex>>
 ): Promise<CompletedTask[]> {
-  if (!solves.Codeforces && !solves.LeetCode) return [];
-  const pending = await fetchPendingTasks(supabase, userId);
+  const checked = VERIFIED_PLATFORMS.filter((platform) => solves[platform]?.byId.size);
+  if (checked.length === 0) return [];
+  const pending = await fetchPendingTasks(supabase, userId, checked);
   return saveCompleted(supabase, matchSolvedTasks(pending, solves));
 }
 
-/** Checks one student's pending tasks against Codeforces and LeetCode right now. */
+/** The handle, or '' when there is none or the column does not exist yet. */
+async function readAtCoderHandle(supabase: any, userId: string): Promise<string> {
+  const { data } = await supabase.from('users').select('atcoder_handle').eq('id', userId).maybeSingle();
+  return cleanAtCoderHandle(data?.atcoder_handle);
+}
+
+/**
+ * Reads what a student did on AtCoder, for their open tasks and for the submissions
+ * they reported that nobody could confirm yet. Asks nobody when there are neither.
+ */
+export async function checkAtCoder(
+  supabase: any,
+  user: { id: string; atcoder_handle?: string | null },
+  pendingTasks?: PendingTask[]
+): Promise<{ solves?: SolveIndex; check?: PlatformCheck }> {
+  const [tasks, unconfirmed] = await Promise.all([
+    pendingTasks || fetchPendingTasks(supabase, user.id, ['AtCoder']),
+    getUnconfirmed(supabase, user.id),
+  ]);
+  if (tasks.length === 0) {
+    await recheckAtCoder(supabase, unconfirmed);
+    return {};
+  }
+
+  const handle =
+    user.atcoder_handle === undefined
+      ? await readAtCoderHandle(supabase, user.id)
+      : cleanAtCoderHandle(user.atcoder_handle);
+  const isMine = (row: { handle: string }) => row.handle.toLowerCase() === handle.toLowerCase();
+  await recheckAtCoder(supabase, unconfirmed.filter((row) => !isMine(row)));
+  if (!handle) return { check: { platform: 'AtCoder', pending: tasks.length, status: 'missing_handle' } };
+
+  const mine = unconfirmed.filter(isMine);
+  const assignedAt = tasks.map((t) => istMidnight(t.assigned_date).getTime() / 1000);
+  const from = Math.min(...assignedAt, recheckFrom(mine));
+  const feed = await fetchAtCoderSolves(handle, tasks.map((t) => t.problem_slug_or_id), from);
+  await settleUnconfirmed(supabase, mine, feed);
+  return { solves: feed.solves, check: { platform: 'AtCoder', pending: tasks.length, status: feed.status } };
+}
+
+/** Checks one student's pending tasks against Codeforces, LeetCode and AtCoder right now. */
 export async function verifyUserTasks(
   supabase: any,
-  user: { id: string; cf_handle: string | null; lc_handle: string | null }
+  user: { id: string; cf_handle: string | null; lc_handle: string | null; atcoder_handle?: string | null }
 ): Promise<{ completed: CompletedTask[]; checks: PlatformCheck[] }> {
   const pending = await fetchPendingTasks(supabase, user.id);
   const cfTasks = pending.filter((t) => t.platform === 'Codeforces');
@@ -144,6 +193,10 @@ export async function verifyUserTasks(
       fetchCodeforcesSolves(cfHandle, cfTasks.map((t) => t.problem_slug_or_id))
     ),
     check('LeetCode', lcTasks, lcHandle, () => fetchLeetCodeSolves(lcHandle)),
+    checkAtCoder(supabase, user, pending.filter((t) => t.platform === 'AtCoder')).then((atcoder) => {
+      solves.AtCoder = atcoder.solves;
+      if (atcoder.check) checks.push(atcoder.check);
+    }),
   ]);
 
   return { completed: await saveCompleted(supabase, matchSolvedTasks(pending, solves)), checks };
@@ -180,5 +233,8 @@ export function describeVerification(
         : 'No pending tasks to verify.',
     };
   }
-  return { outcome: 'nothing_new', message: 'No new accepted submissions yet. Keep solving!' };
+  const lag = checks.some((c) => c.platform === 'AtCoder')
+    ? ' AtCoder results can take a few minutes to show up here.'
+    : '';
+  return { outcome: 'nothing_new', message: `No new accepted submissions yet. Keep solving!${lag}` };
 }

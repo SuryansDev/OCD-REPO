@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { cleanCodeforcesHandle, cleanLeetCodeHandle, getCodeforcesProfileUrl, getLeetCodeProfileUrl } from '@/lib/handles';
+import { cleanAtCoderHandle, cleanCodeforcesHandle, cleanLeetCodeHandle, getAtCoderProfileUrl, getCodeforcesProfileUrl, getLeetCodeProfileUrl } from '@/lib/handles';
 import { Loader2, UserPlus, X, ExternalLink, Check } from 'lucide-react';
 
 export default function IncomingRequests({ requests, busyId, onAccept, onDecline }: {
@@ -35,6 +35,7 @@ export default function IncomingRequests({ requests, busyId, onAccept, onDecline
         {requests.map((req) => {
           const m = req.mentee;
           const cfUrl = getCodeforcesProfileUrl(m?.cf_handle);
+          const atUrl = getAtCoderProfileUrl(m?.atcoder_handle);
           const lcUrl = getLeetCodeProfileUrl(m?.lc_handle);
           const isActioning = busyId === req.id;
 
@@ -105,6 +106,21 @@ export default function IncomingRequests({ requests, busyId, onAccept, onDecline
                     </a>
                   ) : (
                     <span className="text-[11px] text-surface-400 italic">No CF handle</span>
+                  )}
+
+                  {/* Optional, so a missing one is not mentioned */}
+                  {atUrl && (
+                    <a
+                      href={atUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold bg-violet-50 dark:bg-violet-950/60 text-violet-800 dark:text-violet-300 hover:bg-violet-100 dark:hover:bg-violet-900/60 px-2 py-1 rounded-md border border-violet-200 dark:border-violet-800/80 transition-colors"
+                      title={`AtCoder: ${cleanAtCoderHandle(m?.atcoder_handle)}`}
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full bg-violet-500"></span>
+                      AT: {cleanAtCoderHandle(m?.atcoder_handle)}
+                      <ExternalLink className="w-3 h-3 opacity-60" />
+                    </a>
                   )}
                 </div>
               </div>

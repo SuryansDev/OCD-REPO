@@ -1,0 +1,341 @@
+/* Statements of Codeforces and AtCoder in the look of this site.
+   Their HTML is cleaned first: only the classes listed in cleanStatement.ts are left. */
+.ocd-statement {
+  --ink: #1e293b;
+  --ink-strong: #12141f;
+  --ink-soft: #64748b;
+  --line: #e2e6f0;
+  --well: #f8f9fc;
+  --well-head: #f1f3f9;
+  --stripe: rgba(76, 110, 245, 0.055);
+  --link: #4263eb;
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.7;
+  overflow-wrap: break-word;
+}
+
+html.dark .ocd-statement {
+  --ink: #cbd5e1;
+  --ink-strong: #f1f3f9;
+  --ink-soft: #94a3b8;
+  --line: #272a3d;
+  --well: #12141f;
+  --well-head: #181a2a;
+  --stripe: rgba(145, 167, 255, 0.06);
+  --link: #91a7ff;
+}
+
+.ocd-statement p {
+  margin: 0 0 0.85em;
+}
+
+.ocd-statement a[href] {
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+.ocd-statement :is(ul, ol) {
+  margin: 0 0 1em;
+  padding-left: 1.5em;
+}
+
+.ocd-statement ul {
+  list-style: disc;
+}
+
+.ocd-statement ul ul {
+  list-style: circle;
+}
+
+.ocd-statement ol {
+  list-style: decimal;
+}
+
+.ocd-statement li {
+  margin: 0.3em 0;
+  padding-left: 0.15em;
+}
+
+.ocd-statement li::marker {
+  color: var(--ink-soft);
+}
+
+.ocd-statement li > :is(ul, ol) {
+  margin: 0.3em 0;
+}
+
+.ocd-statement :is(b, strong, .tex-font-style-bf) {
+  color: var(--ink-strong);
+  font-weight: 600;
+}
+
+.ocd-statement .tex-font-style-it {
+  font-style: italic;
+}
+
+.ocd-statement .tex-font-style-sl {
+  font-style: oblique;
+}
+
+.ocd-statement .tex-font-style-sc {
+  font-variant: small-caps;
+}
+
+.ocd-statement .tex-font-style-underline {
+  text-decoration: underline;
+}
+
+.ocd-statement .tex-font-style-striked {
+  text-decoration: line-through;
+}
+
+/* ─── Headings ─── */
+.ocd-statement :is(h1, h2, h3, h4, h5, h6, .section-title) {
+  margin: 1.75em 0 0.55em;
+  color: var(--ink-strong);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: -0.011em;
+}
+
+.ocd-statement :is(h4, h5, h6) {
+  font-size: 15px;
+}
+
+/* AtCoder draws a line between its sections. The headings are enough. */
+.ocd-statement .part + hr,
+.ocd-statement .io-style + hr,
+.ocd-statement hr:has(+ .part),
+.ocd-statement hr:has(+ .io-style) {
+  display: none;
+}
+
+.ocd-statement hr {
+  margin: 1.5em 0;
+  border-color: var(--line);
+}
+
+/* ─── Formulas ─── */
+.ocd-statement .katex {
+  font-size: 1.08em;
+}
+
+.ocd-statement .katex-display {
+  margin: 1em 0;
+  padding: 0.2em 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.ocd-statement .formula-source {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.88em;
+}
+
+.ocd-statement .tex-span {
+  font-family: KaTeX_Main, 'Times New Roman', serif;
+  font-size: 1.08em;
+  white-space: nowrap;
+}
+
+.ocd-statement :is(sub, sup) {
+  font-size: 0.72em;
+}
+
+/* Colours picked for white paper. This keeps the hue and swaps light for dark. */
+html.dark .ocd-statement .katex [style*='color']:not([style*='color'] *) {
+  filter: invert(1) hue-rotate(180deg);
+}
+
+/* ─── Code and samples ─── */
+.ocd-statement :is(code, tt, kbd, samp, .tex-font-style-tt) {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.88em;
+}
+
+.ocd-statement :not(pre) > code {
+  padding: 0.12em 0.38em;
+  border-radius: 5px;
+  background: var(--well-head);
+  color: var(--ink-strong);
+}
+
+.ocd-statement pre {
+  margin: 0 0 1em;
+  padding: 10px 14px;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--well);
+  color: var(--ink-strong);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 13px;
+  line-height: 1.6;
+  tab-size: 4;
+}
+
+.ocd-statement pre var {
+  font-style: italic;
+}
+
+.ocd-statement .sample-test {
+  margin-bottom: 1em;
+}
+
+.ocd-statement .sample-test .output {
+  margin-bottom: 1.25em;
+}
+
+/* The heading and the box below it read as one piece */
+.ocd-statement .sample-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 1.25em 0 0;
+  padding: 5px 6px 5px 14px;
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: 10px 10px 0 0;
+  background: var(--well-head);
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.ocd-statement .sample-test .sample-heading {
+  margin-top: 0;
+}
+
+.ocd-statement .sample {
+  margin-top: 0;
+  border-radius: 0 0 10px 10px;
+}
+
+/* On Codeforces the output belongs to the input above it */
+.ocd-statement .sample-test .input .sample {
+  margin-bottom: 0;
+  border-bottom: 0;
+  border-radius: 0;
+}
+
+.ocd-statement .sample-test .output .sample-heading {
+  border-radius: 0;
+}
+
+.ocd-statement .copy-sample {
+  padding: 2px 8px;
+  border-radius: 6px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  transition: background-color 150ms, color 150ms;
+}
+
+.ocd-statement .copy-sample:hover {
+  background: var(--line);
+  color: var(--ink-strong);
+}
+
+.ocd-statement .copy-sample:focus-visible {
+  outline: 2px solid #5c7cfa;
+  outline-offset: 1px;
+}
+
+/* Codeforces shades every other test of a sample */
+.ocd-statement .test-example-line {
+  min-height: 1.6em;
+  margin: 0 -14px;
+  padding: 0 14px;
+}
+
+.ocd-statement .test-example-line-odd {
+  background: var(--stripe);
+}
+
+.ocd-statement .note {
+  margin-top: 1.75em;
+}
+
+/* ─── Tables and pictures ─── */
+.ocd-statement table {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  margin: 0 0 1.1em;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.ocd-statement center table {
+  margin-inline: auto;
+}
+
+.ocd-statement :is(th, td) {
+  padding: 5px 12px;
+  border: 1px solid var(--line);
+  vertical-align: top;
+}
+
+.ocd-statement th {
+  background: var(--well-head);
+  color: var(--ink-strong);
+  font-weight: 600;
+}
+
+.ocd-statement center {
+  margin-bottom: 1em;
+}
+
+.ocd-statement img {
+  display: inline-block;
+  max-width: 100%;
+  height: auto;
+}
+
+/* Drawn for white paper, often with a see-through background */
+html.dark .ocd-statement img:not(.tex-formula) {
+  padding: 8px;
+  border-radius: 8px;
+  background: #fff;
+}
+
+/* A formula from before the judge had real ones: black on nothing */
+.ocd-statement .tex-formula {
+  vertical-align: middle;
+}
+
+html.dark .ocd-statement .tex-formula {
+  filter: invert(1);
+}
+
+.ocd-statement blockquote {
+  margin: 0 0 1em;
+  padding-left: 1em;
+  border-left: 2px solid var(--line);
+  color: var(--ink-soft);
+}
+
+.ocd-statement summary {
+  cursor: pointer;
+  color: var(--ink-strong);
+  font-weight: 600;
+}
+
+.ocd-statement details {
+  margin-bottom: 1em;
+}
+
+/* Toasts: clear of the extension's panel on the right, and of the link to the next problem at the top */
+body > [aria-live='polite'].fixed {
+  top: auto;
+  bottom: 1.5rem;
+  right: calc(var(--cf-side-editor-width, 0px) + 1rem);
+}

@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import { ArrowUpRight, Phone } from 'lucide-react';
 import PlatformLogo from '@/components/PlatformLogo';
-import { cleanCodeforcesHandle, cleanLeetCodeHandle, getCodeforcesProfileUrl, getLeetCodeProfileUrl } from '@/lib/handles';
+import { cleanAtCoderHandle, cleanCodeforcesHandle, cleanLeetCodeHandle, getAtCoderProfileUrl, getCodeforcesProfileUrl, getLeetCodeProfileUrl } from '@/lib/handles';
+import { hasAtCoderField } from '@/lib/judge';
 import type { ProfileAnalyticsPayload } from '@/lib/profileAnalytics';
 import type { UserProfile } from '@/lib/types';
 import PanelHeader from '../ui/PanelHeader';
@@ -41,6 +42,7 @@ function ProfileLink({ href, name, handle }: { href: string | null; name: string
 export default function ContactView({ profile, analytics }: { profile: UserProfile; analytics: ProfileAnalyticsPayload | null }) {
   const lc = cleanLeetCodeHandle(profile.lc_handle);
   const cf = cleanCodeforcesHandle(profile.cf_handle);
+  const at = cleanAtCoderHandle(profile.atcoder_handle);
   const phone = profile.contact_number?.trim() || '';
   return (
     <>
@@ -61,6 +63,15 @@ export default function ContactView({ profile, analytics }: { profile: UserProfi
         status={<SyncStatus sync={analytics?.codeforces} handle={cf} />}
         action={<ProfileLink href={getCodeforcesProfileUrl(cf)} name="Codeforces" handle={cf} />}
       />
+      {hasAtCoderField(profile) && (
+        <Row
+          icon={<PlatformLogo platform="AtCoder" framed className="h-8 w-8 rounded-lg p-1.5" />}
+          label="AtCoder username"
+          value={at}
+          empty="Not set"
+          action={<ProfileLink href={getAtCoderProfileUrl(at)} name="AtCoder" handle={at} />}
+        />
+      )}
       <Row
         icon={<span className="flex h-8 w-8 items-center justify-center rounded-lg shadow-[inset_0_0_0_1px_var(--hairline)]"><Phone strokeWidth={1.75} className="h-4 w-4" /></span>}
         label="Mobile number"

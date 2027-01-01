@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { cleanCodeforcesHandle, cleanLeetCodeHandle } from '@/lib/handles';
+import { cleanAtCoderHandle, cleanCodeforcesHandle, cleanLeetCodeHandle } from '@/lib/handles';
+import { ATCODER_MIGRATION_HINT, isMissingAtCoderColumn } from '@/lib/server/setup';
 import { getViewer } from '@/lib/server/viewer';
 import { syncSingleUserStats } from '@/lib/syncEngine';
 import { invalidateProfileAnalytics } from '@/lib/profileAnalyticsCache';
@@ -50,13 +51,20 @@ export async function POST(request: NextRequest) {
     if (cleanedContact !== undefined) {
       updatePayload.contact_number = cleanedContact;
     }
+    if (body.atcoder_handle !== undefined) {
+      updatePayload.atcoder_handle = cleanAtCoderHandle(String(body.atcoder_handle ?? '')) || null;
+    }
 
-    const { data: updatedUser, error: updateError } = await adminClient
-      .from('users')
-      .update(updatePayload)
-      .eq('id', targetUserId)
-      .select()
-      .single();
+    const save = () => adminClient.from('users').update(updatePayload).eq('id', targetUserId).select().single();
+    let { data: updatedUser, error: updateError } = await save();
+
+    // Everything else can be saved before add_atcoder_and_submissions.sql has been run
+    let warning: string | undefined;
+    if (isMissingAtCoderColumn(updateError)) {
+      if (updatePayload.atcoder_handle) warning = ATCODER_MIGRATION_HINT;
+      delete updatePayload.atcoder_handle;
+      ({ data: updatedUser, error: updateError } = await save());
+    }
 
     if (updateError || !updatedUser) {
       return NextResponse.json({ error: updateError?.message || 'Failed to update user profile' }, { status: 500 });
@@ -75,6 +83,7 @@ export async function POST(request: NextRequest) {
       success: true,
       user: updatedUser,
       sync: syncResult,
+      warning,
     });
   } catch (err: any) {
     return NextResponse.json({ error: err?.message || 'Internal Server Error' }, { status: 500 });

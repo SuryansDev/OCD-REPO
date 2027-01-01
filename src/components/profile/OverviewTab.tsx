@@ -18,6 +18,7 @@ const RECENT_ROUNDS = 6;
 const PLATFORM_COLOR: Record<Platform, string> = {
   LeetCode: 'bg-amber-500',
   Codeforces: 'bg-blue-500',
+  AtCoder: 'bg-violet-500',
   CSES: 'bg-teal-500',
   YouTube: 'bg-rose-500',
 };

@@ -5,7 +5,8 @@ import { createClient } from '@/lib/supabase/client';
 import { useRouter } from 'next/navigation';
 import LogoLoader from '@/components/motion/LogoLoader';
 import { Code2, CheckCircle2, Loader2, ArrowRight, LogOut, ShieldCheck, AlertCircle } from 'lucide-react';
-import { cleanCodeforcesHandle, cleanLeetCodeHandle } from '@/lib/handles';
+import { cleanAtCoderHandle, cleanCodeforcesHandle, cleanLeetCodeHandle } from '@/lib/handles';
+import { hasAtCoderField } from '@/lib/judge';
 import DarkModeToggle from '@/components/DarkModeToggle';
 
 export default function OnboardingPage() {
@@ -17,7 +18,10 @@ export default function OnboardingPage() {
     contact_number: '',
     cf_handle: '',
     lc_handle: '',
+    atcoder_handle: '',
   });
+  // The column is missing until its migration has been run
+  const [hasAtCoder, setHasAtCoder] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -72,7 +76,9 @@ export default function OnboardingPage() {
           contact_number: profile.contact_number || '',
           cf_handle: profile.cf_handle || '',
           lc_handle: profile.lc_handle || '',
+          atcoder_handle: profile.atcoder_handle || '',
         });
+        setHasAtCoder(hasAtCoderField(profile));
       }
 
       setLoading(false);
@@ -110,6 +116,7 @@ export default function OnboardingPage() {
         contact_number: formData.contact_number.trim(),
         cf_handle: cleanCodeforcesHandle(formData.cf_handle) || formData.cf_handle.trim(),
         lc_handle: cleanLeetCodeHandle(formData.lc_handle) || formData.lc_handle.trim(),
+        ...(hasAtCoder ? { atcoder_handle: cleanAtCoderHandle(formData.atcoder_handle) || null } : {}),
       },
       { onConflict: 'id' }
     );
@@ -294,6 +301,23 @@ export default function OnboardingPage() {
                   placeholder="e.g. neetcode or profile link"
                 />
               </div>
+
+              {hasAtCoder && (
+                <div className="space-y-1.5 sm:col-span-2">
+                  <label htmlFor="atcoder_handle" className="text-xs font-semibold text-surface-800 dark:text-surface-200 uppercase tracking-wider">
+                    AtCoder Username (Optional)
+                  </label>
+                  <input
+                    id="atcoder_handle"
+                    name="atcoder_handle"
+                    type="text"
+                    value={formData.atcoder_handle}
+                    onChange={handleChange}
+                    className="input-field"
+                    placeholder="e.g. tourist or profile link"
+                  />
+                </div>
+              )}
             </div>
 
             <div className="rounded-xl bg-amber-50/70 dark:bg-amber-950/40 border border-amber-200/60 dark:border-amber-800/60 p-3 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">

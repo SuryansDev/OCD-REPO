@@ -1,6 +1,7 @@
 import type { Platform } from '@/lib/types';
 import { getCp31Problem } from '@/lib/cp31';
 import { extractCsesTaskId, getCsesTaskUrl, formatCsesTaskTitle } from '@/lib/cses';
+import { isAtCoderOn, judgeProblemId, judgeProblemUrl, parseJudgeProblem } from '@/lib/judge';
 
 export interface ParsedTaskLink {
   platform: Platform;
@@ -37,6 +38,16 @@ export function parseTaskLink(link: string): ParsedTaskLink | null {
         return {
           platform: 'Codeforces',
           problemSlugOrId: `${match[1]}${match[2].toUpperCase()}`,
+        };
+      }
+    } else if (isAtCoderOn() && (url.hostname === 'atcoder.jp' || url.hostname.endsWith('.atcoder.jp'))) {
+      // Match /contests/abc300/tasks/abc300_a, also with /editorial or ?lang=en behind it
+      const match = url.pathname.match(/^\/contests\/([^/]+)\/tasks\/([^/]+)/i);
+      const problem = match && parseJudgeProblem('AtCoder', `${match[1]}/${match[2]}`);
+      if (problem) {
+        return {
+          platform: 'AtCoder',
+          problemSlugOrId: judgeProblemId(problem),
         };
       }
     } else if (url.hostname.includes('leetcode.com')) {
@@ -109,12 +120,26 @@ export function getTaskLink(task: { platform: string; problem_slug_or_id: string
       return `https://codeforces.com/problemset/problem/${parts[0]}/${parts[1]}`;
     }
     return `https://codeforces.com/problemset/problem/${cleanId}`;
+  } else if (task.platform === 'AtCoder') {
+    const problem = parseJudgeProblem('AtCoder', cleanId);
+    return problem ? judgeProblemUrl(problem) : 'https://atcoder.jp/contests/';
   } else if (task.platform === 'YouTube') {
     return `https://www.youtube.com/watch?v=${cleanId}`;
   } else if (task.platform === 'CSES') {
     return getCsesTaskUrl(cleanId);
   }
   return '#';
+}
+
+/** "abc300/abc300_a" is shown as "ABC300 A", and a task of another contest as "ABC042 (arc058_a)". */
+export function formatAtCoderTitle(id: string): string {
+  const problem = parseJudgeProblem('AtCoder', id);
+  if (!problem) return id;
+  const { contestId, problem: task } = problem;
+  const contest = contestId.length <= 6 ? contestId.toUpperCase() : contestId;
+  return task.startsWith(`${contestId}_`)
+    ? `${contest} ${task.slice(contestId.length + 1).toUpperCase()}`
+    : `${contest} (${task})`;
 }
 
 /**
@@ -134,6 +159,8 @@ export function formatProblemTitle(slugOrId: string, platform: string): string {
   } else if (platform === 'Codeforces') {
     const sheetProblem = getCp31Problem(cleanSlug);
     if (sheetProblem) return `${sheetProblem.title} (${sheetProblem.id})`;
+  } else if (platform === 'AtCoder') {
+    return formatAtCoderTitle(cleanSlug);
   }
   return cleanSlug;
 }

@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { solvePath } from '@/lib/judge';
 import { formatProblemTitle, getTaskLink } from '@/lib/taskParser';
 import type { Streak } from '@/lib/streaks';
 import type { Task } from '@/lib/types';
@@ -11,6 +12,44 @@ import SegmentedControl from '@/components/motion/SegmentedControl';
 import { Loader2, CheckCircle, CheckCircle2, CircleDashed, Code2, Clock, X, ExternalLink, Check, Video, CheckSquare, Square, Search } from 'lucide-react';
 
 const TASKS_PER_PAGE = 10;
+
+const TITLE_LINK =
+  'font-semibold text-surface-900 dark:text-surface-100 group-hover:text-brand-600 dark:group-hover:text-brand-400 inline-flex items-center gap-1.5 min-w-0 truncate transition-colors';
+
+/** Opens the question: here when it can be solved on this site, with the judge one click further. */
+function ProblemLink({ task }: { task: Task }) {
+  const onSite = solvePath(task.platform, task.problem_slug_or_id);
+  const title = <span className="truncate">{formatProblemTitle(task.problem_slug_or_id, task.platform)}</span>;
+
+  return (
+    <span className="flex items-center gap-1.5 max-w-[200px] sm:max-w-[260px]">
+      {onSite ? (
+        <>
+          {/* A plain <a>: the extension needs a fresh page */}
+          <a href={onSite} className={TITLE_LINK} title={`Solve ${task.problem_slug_or_id} here`}>
+            {title}
+            {task.platform === 'Codeforces' && <SheetTag problemId={task.problem_slug_or_id} />}
+          </a>
+          <a
+            href={getTaskLink(task)}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={`Open on ${task.platform}`}
+            aria-label={`Open on ${task.platform}`}
+            className="shrink-0 p-0.5 rounded text-surface-300 dark:text-surface-600 hover:text-brand-600 dark:hover:text-brand-400 transition-colors"
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+          </a>
+        </>
+      ) : (
+        <a href={getTaskLink(task)} target="_blank" rel="noopener noreferrer" className={TITLE_LINK} title={task.problem_slug_or_id}>
+          {title}
+          <ExternalLink className="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 text-brand-500 dark:text-brand-400 shrink-0 transition-opacity" />
+        </a>
+      )}
+    </span>
+  );
+}
 
 export default function AssignmentsCard({ tasks, streak, completedCount, pendingCount, syncing, togglingTaskId, onSync, onToggleSelfCheck }: {
   tasks: Task[];
@@ -190,17 +229,7 @@ export default function AssignmentsCard({ tasks, streak, completedCount, pending
 
                     {/* Problem / Video Title Link */}
                     <td className="py-3 px-4">
-                      <a
-                        href={getTaskLink(task)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="font-semibold text-surface-900 dark:text-surface-100 group-hover:text-brand-600 dark:group-hover:text-brand-400 inline-flex items-center gap-1.5 max-w-[200px] sm:max-w-[260px] truncate transition-colors"
-                        title={task.problem_slug_or_id}
-                      >
-                        <span className="truncate">{formatProblemTitle(task.problem_slug_or_id, task.platform)}</span>
-                          {task.platform === 'Codeforces' && <SheetTag problemId={task.problem_slug_or_id} />}
-                        <ExternalLink className="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 text-brand-500 dark:text-brand-400 shrink-0 transition-opacity" />
-                      </a>
+                      <ProblemLink task={task} />
                     </td>
 
                     {/* Platform Pill */}
@@ -208,6 +237,10 @@ export default function AssignmentsCard({ tasks, streak, completedCount, pending
                       {task.platform === 'LeetCode' ? (
                         <span className="inline-flex px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200/80 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/70">
                           LC
+                        </span>
+                      ) : task.platform === 'AtCoder' ? (
+                        <span className="inline-flex px-2 py-0.5 rounded text-[10px] font-bold bg-violet-50 text-violet-700 border border-violet-200/80 dark:bg-violet-950/60 dark:text-violet-300 dark:border-violet-800/70">
+                          AT
                         </span>
                       ) : task.platform === 'YouTube' ? (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-red-50 text-red-700 border border-red-200/80 dark:bg-red-950/60 dark:text-red-300 dark:border-red-800/70">

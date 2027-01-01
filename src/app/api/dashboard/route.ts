@@ -79,6 +79,13 @@ export async function GET(request: NextRequest) {
       admin.from('users').select('id').eq('accepting_mentees', false),
     ]);
 
+    // Read on its own: it fails until add_atcoder_and_submissions.sql has been run
+    const askedBy = (incomingRequests as any[]).map((r) => r.mentee_id);
+    const { data: atcoder } = askedBy.length
+      ? await admin.from('users').select('id, atcoder_handle').in('id', askedBy)
+      : { data: null };
+    const atcoderHandles = new Map((atcoder || []).map((u: any) => [u.id, u.atcoder_handle]));
+
     const menteeCounts = new Map<string, number>();
     mentorships.forEach((m: any) => menteeCounts.set(m.mentor_id, (menteeCounts.get(m.mentor_id) || 0) + 1));
     const notAccepting = new Set((closed.data || []).map((u: any) => u.id));
@@ -96,7 +103,10 @@ export async function GET(request: NextRequest) {
           accepting: !notAccepting.has(u.id),
         })),
         pendingRequests,
-        incomingRequests,
+        incomingRequests: (incomingRequests as any[]).map((r) => ({
+          ...r,
+          mentee: r.mentee && { ...r.mentee, atcoder_handle: atcoderHandles.get(r.mentee_id) ?? null },
+        })),
       },
       { headers: { 'Cache-Control': 'no-store' } }
     );

@@ -9,6 +9,8 @@ Next.js 14 (App Router), TypeScript, Tailwind and Supabase. Hosted on Vercel.
 - **Assignments.** Mentors assign to their own mentees. Common mentors and admins can assign to a whole year. Questions can be scheduled up to 30 days ahead.
 - **CP-31 sheets.** For admins and common mentors. Paste a CP-31 link in the assign form and pick ratings. Each rating hands out one of its 31 questions a day, in sheet order, until it runs out. Sheets can be paused, resumed or stopped. A rating that is running or paused can't be scheduled again by anyone, except for a different year.
 - **Verification.** Codeforces and LeetCode solves are found through their public APIs. CSES and YouTube tasks are ticked off by the student.
+- **Solve on the site.** `/solve` shows a Codeforces problem next to the editor of the [CF Side Editor](https://chromewebstore.google.com/detail/cf-side-editor/dklmgompoenpfjhajmccdgnljclmgmno) browser extension, which submits with the student's own login.
+- **Automatic sync.** The extension reports an accepted submission, the server asks the judge about it, and the task is done. Nobody has to press "Sync Progress". It also works for problems solved on the judges' own pages.
 - **Leaderboards.** Streak, this week, ratings, total solved and latest contests. The weekly board resets on Monday at 00:00 IST.
 - **Streak reminder emails.** Sent in the evening to students whose streak ends at midnight. An admin switches them on per year in `/admin`. All years start off.
 
@@ -46,13 +48,16 @@ For a new project, run these files from `supabase/` in the Supabase SQL editor, 
 8. `add_profile_sync_diagnostics.sql`
 9. `add_sheets_and_reminders.sql`
 10. `add_mentor_availability.sql`
-11. `security_hardening.sql`
+11. `add_atcoder_and_submissions.sql`
+12. `security_hardening.sql`
 
 Then edit the email and password in `create_admin.sql` and run it to create the first admin. Don't commit the edited file.
 
 **Always run `security_hardening.sql` last**, and again after any other file that touches policies. The older `fix_*` and `migration_*` files loosen rules that it tightens. Deploy the app with `SUPABASE_SERVICE_ROLE_KEY` set before you run it.
 
-For an existing project, run only the files it doesn't have yet, then `security_hardening.sql`.
+For an existing project, run only the files it doesn't have yet, then `security_hardening.sql`. `add_atcoder_and_submissions.sql` touches no policies, so it doesn't need `security_hardening.sql` again, and it is safe to run twice. Until it has been run, Codeforces solves still complete their tasks.
+
+AtCoder is built but not offered: nothing outside the contest calendar mentions it, and its links are refused. To offer it for questions and profiles, run `add_atcoder_and_submissions.sql`, set `NEXT_PUBLIC_ATCODER=on` and build again.
 
 ## Scheduled jobs
 
@@ -63,13 +68,17 @@ For an existing project, run only the files it doesn't have yet, then `security_
 
 The backups need a `CRON_SECRET` repository secret, and `DEPLOYED_APP_URL` if the address differs from the default in `.github/workflows/`. Due questions are also handed out when anyone opens the dashboard, so a missed job delays nothing for long.
 
+## Submission route
+
+`POST /api/submissions`, for any member: checks one submission with the judge, stores it and completes matching tasks. The solve page and the extension call it.
+
 ## Scripts
 
 | Command | Does |
 | --- | --- |
 | `npm run dev` | Development server |
 | `npm run build`, `npm start` | Production build and server |
-| `npm test` | Unit tests for streaks, verification, sheets, the weekly board and reminders |
+| `npm test` | Unit tests for streaks, verification, sheets, the weekly board, reminders and submissions |
 | `npm run typecheck` | TypeScript |
 | `npm run lint` | ESLint |
 
@@ -80,6 +89,9 @@ The backups need a `CRON_SECRET` repository secret, and `DEPLOYED_APP_URL` if th
 | `src/app/api/` | Routes. Each one checks who is asking with `getViewer` |
 | `src/components/dashboard/` | The dashboard. `useDashboard.ts` loads the data and holds the actions |
 | `src/lib/verification.ts`, `solves.ts` | Finding solves and matching them to tasks |
+| `src/lib/judge.ts`, `judgeFeed.ts` | Problem ids and links, and reading submissions from Codeforces and AtCoder Problems |
+| `src/lib/submissions.ts`, `judgeSubmissions.ts` | Confirming what the extension reports |
+| `src/components/solve/`, `src/lib/bridge/` | The solve page, and its messages to and from the extension |
 | `src/lib/streaks.ts`, `weekly.ts` | Streak and weekly scoring rules |
 | `src/lib/sheets.ts`, `cp31Data.ts` | Sheet rollout and the question list |
 | `src/lib/syncEngine.ts` | The daily sync |
@@ -94,3 +106,6 @@ The backups need a `CRON_SECRET` repository secret, and `DEPLOYED_APP_URL` if th
 - Streak emails skip students who have a freeze left or nothing open.
 - Dates are IST everywhere.
 - LeetCode only shows a student's latest 20 accepted submissions. The app checks when the dashboard opens and once a day, so long gaps can miss a solve.
+- **The judge decides, not the browser.** A report from the extension only says where to look. Verdicts and times always come from the judge.
+- Only submissions from the handle in the profile count. The app trusts that handle: it doesn't check that the account belongs to the student.
+- AtCoder's public data can be minutes late. Until then a reported submission is unconfirmed and completes no task. One that is still missing after a day is deleted.

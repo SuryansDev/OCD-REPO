@@ -11,8 +11,8 @@ import EmailReminders from '@/components/admin/EmailReminders';
 import { toast } from '@/components/Toast';
 import type { UserProfile, ApprovalStatus, UserStats } from '@/lib/types';
 import { 
-  cleanCodeforcesHandle, cleanLeetCodeHandle, 
-  getCodeforcesProfileUrl, getLeetCodeProfileUrl 
+  cleanAtCoderHandle, cleanCodeforcesHandle, cleanLeetCodeHandle, 
+  getAtCoderProfileUrl, getCodeforcesProfileUrl, getLeetCodeProfileUrl 
 } from '@/lib/handles';
 import { 
   Loader2, CheckCircle, XCircle, Shield, ShieldAlert, Link as LinkIcon,
@@ -30,6 +30,25 @@ const FILTER_PILLS = {
 interface LoadedMembers {
   users: UserProfile[];
   userStats: Record<string, UserStats>;
+}
+
+/** AtCoder is optional, so nothing is shown for those who have no handle. */
+function AtCoderLink({ handle }: { handle?: string | null }) {
+  const url = getAtCoderProfileUrl(handle);
+  if (!url) return null;
+  return (
+    <div className="flex items-center gap-1.5">
+      <span className="font-bold text-violet-700 dark:text-violet-400 text-[10px]">AT:</span>
+      <a
+        href={url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="text-violet-700 dark:text-violet-400 hover:text-violet-900 dark:hover:text-violet-300 underline font-medium inline-flex items-center gap-0.5"
+      >
+        {cleanAtCoderHandle(handle)} <ExternalLink className="w-2.5 h-2.5" />
+      </a>
+    </div>
+  );
 }
 
 export default function AdminDashboard() {
@@ -157,7 +176,8 @@ Please update your profile settings so your contest ratings and tasks can sync p
         const matchesRoll = u.roll_number?.toLowerCase().includes(q);
         const matchesLC = u.lc_handle?.toLowerCase().includes(q);
         const matchesCF = u.cf_handle?.toLowerCase().includes(q);
-        return matchesName || matchesEmail || matchesRoll || matchesLC || matchesCF;
+        const matchesAT = u.atcoder_handle?.toLowerCase().includes(q);
+        return matchesName || matchesEmail || matchesRoll || matchesLC || matchesCF || matchesAT;
       }
 
       return true;
@@ -422,6 +442,7 @@ Please update your profile settings so your contest ratings and tasks can sync p
                                 </span>
                               )}
                             </div>
+                            <AtCoderLink handle={u.atcoder_handle} />
                           </div>
                         </td>
                         <td className="px-4 py-3 text-right">
@@ -681,6 +702,7 @@ Please update your profile settings so your contest ratings and tasks can sync p
                                 <span className="text-blue-600 dark:text-blue-400 italic text-[11px]">Not set</span>
                               )}
                             </div>
+                            <AtCoderLink handle={u.atcoder_handle} />
                           </div>
                         </td>
                         <td className="px-4 py-3">
