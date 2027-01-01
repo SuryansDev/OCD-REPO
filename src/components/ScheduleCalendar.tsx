@@ -951,9 +951,11 @@ export default function ScheduleCalendar({
                   <p className="text-xs font-semibold text-surface-600 dark:text-surface-400">
                     No questions scheduled for {selectedDateLabel} yet.
                   </p>
-                  <p className="text-[11px] text-surface-400 dark:text-surface-500 max-w-sm">
-                    Enter a problem link in the assignment form above to queue a question for this day!
-                  </p>
+                  {onQuickScheduleFocus && (
+                    <p className="text-[11px] text-surface-400 dark:text-surface-500 max-w-sm">
+                      Enter a problem link in the assignment form above to queue a question for this day!
+                    </p>
+                  )}
                   {onQuickScheduleFocus && selectedDate >= todayIST && (
                     <button
                       type="button"

@@ -67,7 +67,6 @@ export default function Dashboard() {
   }
 
   const isStaff = profile.role === 'common_mentor' || profile.role === 'admin';
-  const canAssign = isStaff || myMentees.length > 0;
   const completedCount = myTasks.filter((t) => t.status === 'Completed').length;
   const pendingCount = myTasks.length - completedCount;
 
@@ -143,7 +142,7 @@ export default function Dashboard() {
             />
           )}
 
-          <div className={`grid grid-cols-1 gap-8 items-start ${canAssign ? 'md:grid-cols-2' : 'max-w-2xl mx-auto'}`}>
+          <div className="grid grid-cols-1 gap-8 items-start md:grid-cols-2">
             <RequestMentorCard
               users={d.allUsers}
               leaderboard={d.leaderboardData}
@@ -153,25 +152,23 @@ export default function Dashboard() {
               onRequest={d.requestMentor}
               onCancel={d.cancelMyRequest}
             />
-            {canAssign && (
-              <AssignCard
-                viewerId={profile.id}
-                isStaff={isStaff}
-                menteeCount={myMentees.length}
-                users={d.allUsers}
-                scheduledTasks={d.scheduledTasks}
-                cohortTasks={cohortTasks}
-                taskGroups={taskGroups}
-                sheets={d.sheets}
-                deletingScheduledId={d.deletingScheduledId}
-                busySheetId={d.busySheetId}
-                onAssign={d.assignQuestion}
-                onStartSheets={d.startSheets}
-                onChangeSheet={d.changeSheet}
-                onDeleteScheduled={d.deleteScheduledTask}
-                onSelectGroup={setOpenGroup}
-              />
-            )}
+            <AssignCard
+              viewerId={profile.id}
+              isStaff={isStaff}
+              menteeCount={myMentees.length}
+              users={d.allUsers}
+              scheduledTasks={d.scheduledTasks}
+              cohortTasks={cohortTasks}
+              taskGroups={taskGroups}
+              sheets={d.sheets}
+              deletingScheduledId={d.deletingScheduledId}
+              busySheetId={d.busySheetId}
+              onAssign={d.assignQuestion}
+              onStartSheets={d.startSheets}
+              onChangeSheet={d.changeSheet}
+              onDeleteScheduled={d.deleteScheduledTask}
+              onSelectGroup={setOpenGroup}
+            />
           </div>
         </section>
       </main>

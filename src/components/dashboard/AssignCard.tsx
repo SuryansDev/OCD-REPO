@@ -7,7 +7,7 @@ import { CP31_SHEET_LENGTH, parseSheetLink, sheetAudiencesClash } from '@/lib/cp
 import { formatScheduledDateLabel, getDateOffsetIST, getTodayIST, stepDateString } from '@/lib/dateUtils';
 import { formatProblemTitle, getTaskLink } from '@/lib/taskParser';
 import type { MentorOption, ScheduledTask, SheetSchedule } from '@/lib/types';
-import { Calendar, CalendarDays, Clock, ExternalLink, Loader2, PlusCircle, Users, Link as LinkIcon } from 'lucide-react';
+import { Calendar, CalendarDays, Clock, ExternalLink, Loader2, Lock, PlusCircle, Users, Link as LinkIcon } from 'lucide-react';
 import RunningSheets from './RunningSheets';
 import SheetPicker from './SheetPicker';
 import type { TaskGroup } from './taskGroups';
@@ -119,167 +119,172 @@ export default function AssignCard({
         </span>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-4 mt-2">
-        {/* Common Mentor / Admin Target Audience Selector */}
-        {isStaff && (
-          <div className="space-y-1.5 p-3 rounded-xl bg-purple-50/70 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-bold text-purple-900 dark:text-purple-200 flex items-center gap-1.5">
-                <Users className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" /> Target Audience (Common Mentor)
-              </label>
-              <span className="text-[10px] font-bold text-purple-700 dark:text-purple-300 bg-purple-100 dark:bg-purple-950 px-2 py-0.5 rounded-full border border-purple-200 dark:border-purple-800">
-                Year-Wide Assignment
-              </span>
-            </div>
-            <select
-              value={targetYear}
-              onChange={(e) => setTargetYear(e.target.value)}
-              className="w-full text-xs border border-purple-200 dark:border-purple-800 rounded-lg px-2.5 py-2 bg-white dark:bg-surface-850 text-surface-800 dark:text-surface-100 font-medium focus:outline-purple-500 shadow-2xs"
-            >
-              <option value="">My Mentees Cohort ({menteeCount} mentees)</option>
-              <option value="1">All 1st Year Students ({yearCounts['1'] || 0} students)</option>
-              <option value="2">All 2nd Year Students ({yearCounts['2'] || 0} students)</option>
-              <option value="3">All 3rd Year Students ({yearCounts['3'] || 0} students)</option>
-              <option value="4">All 4th Year Students ({yearCounts['4'] || 0} students)</option>
-              <option value="all">All Students Across All Years ({yearCounts.all || 0} students)</option>
-            </select>
-            <p className="text-[11px] text-purple-700 dark:text-purple-300">
-              {targetYear
-                ? `Assigns to all approved students in ${targetYear === 'all' ? 'all years' : 'Year ' + targetYear} regardless of mentor-mentee mapping.`
-                : 'Default: Assigns to your personally accepted cohort mentees.'}
-            </p>
-          </div>
-        )}
+      {!canAssign && (
+        <p id="assign-locked" className="mt-2 flex items-start gap-2 rounded-xl border border-amber-200 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-950/40 px-3 py-2.5 text-xs font-medium text-amber-800 dark:text-amber-300">
+          <Lock aria-hidden="true" className="w-3.5 h-3.5 mt-px shrink-0" />
+          You need at least one mentee to assign questions. This opens as soon as you accept a student&apos;s request.
+        </p>
+      )}
 
-        <div className="space-y-1.5">
-          <label className="text-xs font-semibold text-surface-800 dark:text-surface-200 uppercase tracking-wider">{isStaff ? 'Problem, Video or CP-31 Sheet Link' : 'Problem or Video Link'}</label>
-          <div className="relative">
-            <LinkIcon className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-surface-400" />
-            <input
-              ref={problemInputRef}
-              type="text"
-              placeholder="https://leetcode.com/... or https://cses.fi/problemset/task/1068 or youtu.be/..."
-              value={link}
-              onChange={(e) => changeLink(e.target.value)}
-              className="input-field pl-10 bg-white dark:bg-surface-850"
-              required
-              disabled={!canAssign}
-            />
-          </div>
-          {isStaff && !sheet && (
-            <button
-              type="button"
-              onClick={() => changeLink('CP-31')}
-              className="text-xs font-bold text-brand-600 dark:text-brand-400 hover:underline"
-            >
-              Schedule a CP-31 sheet instead
-            </button>
+      <form onSubmit={handleSubmit} className="mt-4">
+        <fieldset
+          disabled={!canAssign}
+          aria-describedby={canAssign ? undefined : 'assign-locked'}
+          className="min-w-0 space-y-4 disabled:opacity-60 disabled:[&_*]:cursor-not-allowed"
+        >
+          {/* Common Mentor / Admin Target Audience Selector */}
+          {isStaff && (
+            <div className="space-y-1.5 p-3 rounded-xl bg-purple-50/70 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold text-purple-900 dark:text-purple-200 flex items-center gap-1.5">
+                  <Users className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" /> Target Audience (Common Mentor)
+                </label>
+                <span className="text-[10px] font-bold text-purple-700 dark:text-purple-300 bg-purple-100 dark:bg-purple-950 px-2 py-0.5 rounded-full border border-purple-200 dark:border-purple-800">
+                  Year-Wide Assignment
+                </span>
+              </div>
+              <select
+                value={targetYear}
+                onChange={(e) => setTargetYear(e.target.value)}
+                className="w-full text-xs border border-purple-200 dark:border-purple-800 rounded-lg px-2.5 py-2 bg-white dark:bg-surface-850 text-surface-800 dark:text-surface-100 font-medium focus:outline-purple-500 shadow-2xs"
+              >
+                <option value="">My Mentees Cohort ({menteeCount} mentees)</option>
+                <option value="1">All 1st Year Students ({yearCounts['1'] || 0} students)</option>
+                <option value="2">All 2nd Year Students ({yearCounts['2'] || 0} students)</option>
+                <option value="3">All 3rd Year Students ({yearCounts['3'] || 0} students)</option>
+                <option value="4">All 4th Year Students ({yearCounts['4'] || 0} students)</option>
+                <option value="all">All Students Across All Years ({yearCounts.all || 0} students)</option>
+              </select>
+              <p className="text-[11px] text-purple-700 dark:text-purple-300">
+                {targetYear
+                  ? `Assigns to all approved students in ${targetYear === 'all' ? 'all years' : 'Year ' + targetYear} regardless of mentor-mentee mapping.`
+                  : 'Default: Assigns to your personally accepted cohort mentees.'}
+              </p>
+            </div>
           )}
-        </div>
 
-        {sheet && <SheetPicker selected={picked} taken={taken} viewerId={viewerId} onChange={setRatings} />}
-
-        {/* Rollout Date Selector (Next 30 Days) */}
-        <div className="space-y-2.5 bg-white/80 dark:bg-surface-850/80 p-3.5 rounded-xl border border-brand-100 dark:border-brand-900/60 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <label className="text-xs font-bold text-surface-800 dark:text-surface-200 flex items-center gap-1.5">
-              <Calendar className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400" /> {sheet ? 'First Question On' : 'Rollout Schedule (Next 30 Days)'}
-            </label>
-            <div
-              className="inline-flex items-center gap-1.5 text-xs font-mono font-medium px-2.5 py-1 rounded-lg bg-surface-100/90 dark:bg-surface-800/90 text-surface-700 dark:text-surface-300 border border-surface-200 dark:border-surface-700 select-none shadow-2xs"
-              title="Selected rollout date (use dropdown or quick chips below to change)"
-            >
-              <Calendar className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400 shrink-0" />
-              <span>{date.split('-').reverse().join('/')}</span>
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-surface-800 dark:text-surface-200 uppercase tracking-wider">{isStaff ? 'Problem, Video or CP-31 Sheet Link' : 'Problem or Video Link'}</label>
+            <div className="relative">
+              <LinkIcon className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-surface-400" />
+              <input
+                ref={problemInputRef}
+                type="text"
+                placeholder="LeetCode, Codeforces, CSES or YouTube link"
+                value={link}
+                onChange={(e) => changeLink(e.target.value)}
+                className="input-field pl-10 bg-white dark:bg-surface-850"
+                required
+              />
             </div>
-          </div>
-
-          {/* Bounded Dropdown Selector (Next 30 Days) */}
-          <div className="flex items-center gap-2">
-            <label className="text-[11px] font-semibold text-surface-600 dark:text-surface-400 shrink-0">Select Date:</label>
-            <select
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              disabled={!canAssign}
-              className="w-full text-xs border border-surface-200 dark:border-surface-700 rounded-lg px-2.5 py-1.5 bg-white dark:bg-surface-850 font-mono text-surface-800 dark:text-surface-100 focus:outline-brand-500 shadow-2xs"
-            >
-              {monthDays.map((d) => (
-                <option key={d.date} value={d.date}>
-                  {d.label} ({d.date.split('-').reverse().join('/')})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Quick selection chips */}
-          <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-            {quickChips.map((d) => {
-              const isSelected = date === d.date;
-              return (
-                <button
-                  key={d.date}
-                  type="button"
-                  onClick={() => setDate(d.date)}
-                  disabled={!canAssign}
-                  className={`text-xs px-2.5 py-1 rounded-lg font-medium transition-all ${
-                    isSelected
-                      ? 'bg-brand-600 text-white shadow-xs font-bold'
-                      : 'bg-white dark:bg-surface-800 hover:bg-brand-50 dark:hover:bg-surface-700 text-surface-700 dark:text-surface-300 border border-surface-200 dark:border-surface-700'
-                  }`}
-                  title={d.fullLabel}
-                >
-                  {d.label}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Informational rollout helper */}
-          <div className="text-[11px] text-surface-500 dark:text-surface-400 pt-1">
-            {sheet ? (
-              <span className="text-brand-700 dark:text-brand-300 font-semibold">
-                {picked.length === 0
-                  ? 'Pick at least one rating above.'
-                  : `${picked.length === 1 ? '1 question a day' : `${picked.length} questions a day, one from each rating,`} from ${formatDay(date)} to ${formatDay(stepDateString(date, CP31_SHEET_LENGTH - 1))}.`}
-              </span>
-            ) : date === todayIST ? (
-              <span className="text-emerald-700 dark:text-emerald-400 font-semibold flex items-center gap-1">
-                ⚡ Assigning for <strong>Today</strong> — will roll out immediately.
-              </span>
-            ) : (
-              <span className="text-amber-800 dark:text-amber-400 font-medium flex items-center gap-1">
-                ⏰ Scheduled for <strong>{formatScheduledDateLabel(date, todayIST)}</strong> — will roll out automatically to all assigned students on that day upon first visit.
-              </span>
+            {isStaff && !sheet && (
+              <button
+                type="button"
+                onClick={() => changeLink('CP-31')}
+                className="text-xs font-bold text-brand-600 dark:text-brand-400 hover:underline"
+              >
+                Schedule a CP-31 sheet instead
+              </button>
             )}
           </div>
-        </div>
 
-        <button
-          type="submit"
-          disabled={busy || !canAssign || (Boolean(sheet) && picked.length === 0)}
-          className="btn-primary w-full"
-        >
-          {busy ? (
-            <Loader2 className="w-4 h-4 animate-spin" />
-          ) : sheet ? (
-            <>
-              <CalendarDays className="w-4 h-4" /> Schedule {picked.length > 1 ? `${picked.length} sheets` : 'sheet'} {picked.join(', ')}
-            </>
-          ) : date === todayIST ? (
-            <>
-              <PlusCircle className="w-4 h-4" /> Assign Task (Roll out now)
-            </>
-          ) : (
-            <>
-              <Calendar className="w-4 h-4" /> Schedule Question for {formatScheduledDateLabel(date, todayIST)}
-            </>
-          )}
-        </button>
-        {!canAssign && (
-          <p className="text-xs text-amber-600 dark:text-amber-400 text-center font-medium mt-2">
-            You need at least one mentee to assign or schedule tasks.
-          </p>
-        )}
+          {sheet && <SheetPicker selected={picked} taken={taken} viewerId={viewerId} onChange={setRatings} />}
+
+          {/* Rollout Date Selector (Next 30 Days) */}
+          <div className="space-y-2.5 bg-white/80 dark:bg-surface-850/80 p-3.5 rounded-xl border border-brand-100 dark:border-brand-900/60 shadow-2xs">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-bold text-surface-800 dark:text-surface-200 flex items-center gap-1.5">
+                <Calendar className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400" /> {sheet ? 'First Question On' : 'Rollout Schedule (Next 30 Days)'}
+              </label>
+              <div
+                className="inline-flex items-center gap-1.5 text-xs font-mono font-medium px-2.5 py-1 rounded-lg bg-surface-100/90 dark:bg-surface-800/90 text-surface-700 dark:text-surface-300 border border-surface-200 dark:border-surface-700 select-none shadow-2xs"
+                title="Selected rollout date (use dropdown or quick chips below to change)"
+              >
+                <Calendar className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400 shrink-0" />
+                <span>{date.split('-').reverse().join('/')}</span>
+              </div>
+            </div>
+
+            {/* Bounded Dropdown Selector (Next 30 Days) */}
+            <div className="flex items-center gap-2">
+              <label className="text-[11px] font-semibold text-surface-600 dark:text-surface-400 shrink-0">Select Date:</label>
+              <select
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+                className="w-full text-xs border border-surface-200 dark:border-surface-700 rounded-lg px-2.5 py-1.5 bg-white dark:bg-surface-850 font-mono text-surface-800 dark:text-surface-100 focus:outline-brand-500 shadow-2xs"
+              >
+                {monthDays.map((d) => (
+                  <option key={d.date} value={d.date}>
+                    {d.label} ({d.date.split('-').reverse().join('/')})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Quick selection chips */}
+            <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+              {quickChips.map((d) => {
+                const isSelected = date === d.date;
+                return (
+                  <button
+                    key={d.date}
+                    type="button"
+                    onClick={() => setDate(d.date)}
+                    className={`text-xs px-2.5 py-1 rounded-lg font-medium transition-all ${
+                      isSelected
+                        ? 'bg-brand-600 text-white shadow-xs font-bold'
+                        : 'bg-white dark:bg-surface-800 hover:bg-brand-50 dark:hover:bg-surface-700 text-surface-700 dark:text-surface-300 border border-surface-200 dark:border-surface-700'
+                    }`}
+                    title={d.fullLabel}
+                  >
+                    {d.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Informational rollout helper */}
+            <div className="text-[11px] text-surface-500 dark:text-surface-400 pt-1">
+              {sheet ? (
+                <span className="text-brand-700 dark:text-brand-300 font-semibold">
+                  {picked.length === 0
+                    ? 'Pick at least one rating above.'
+                    : `${picked.length === 1 ? '1 question a day' : `${picked.length} questions a day, one from each rating,`} from ${formatDay(date)} to ${formatDay(stepDateString(date, CP31_SHEET_LENGTH - 1))}.`}
+                </span>
+              ) : date === todayIST ? (
+                <span className="text-emerald-700 dark:text-emerald-400 font-semibold flex items-center gap-1">
+                  ⚡ Assigning for <strong>Today</strong> — will roll out immediately.
+                </span>
+              ) : (
+                <span className="text-amber-800 dark:text-amber-400 font-medium flex items-center gap-1">
+                  ⏰ Scheduled for <strong>{formatScheduledDateLabel(date, todayIST)}</strong> — will roll out automatically to all assigned students on that day upon first visit.
+                </span>
+              )}
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={busy || (Boolean(sheet) && picked.length === 0)}
+            className="btn-primary w-full"
+          >
+            {busy ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : sheet ? (
+              <>
+                <CalendarDays className="w-4 h-4" /> Schedule {picked.length > 1 ? `${picked.length} sheets` : 'sheet'} {picked.join(', ')}
+              </>
+            ) : date === todayIST ? (
+              <>
+                <PlusCircle className="w-4 h-4" /> Assign Task (Roll out now)
+              </>
+            ) : (
+              <>
+                <Calendar className="w-4 h-4" /> Schedule Question for {formatScheduledDateLabel(date, todayIST)}
+              </>
+            )}
+          </button>
+        </fieldset>
       </form>
 
       <RunningSheets
@@ -304,10 +309,14 @@ export default function AssignCard({
           deletingScheduledId={deletingScheduledId}
           isCommonMentorOrAdmin={isStaff}
           currentUserId={viewerId}
-          onQuickScheduleFocus={() => {
-            problemInputRef.current?.focus();
-            problemInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          }}
+          onQuickScheduleFocus={
+            canAssign
+              ? () => {
+                  problemInputRef.current?.focus();
+                  problemInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+              : undefined
+          }
         />
       </div>
 
