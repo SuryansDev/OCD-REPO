@@ -1,9 +1,13 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
-import type { ScheduledTask, Task, UserProfile, Platform } from '@/lib/types';
+import type { ScheduledTask, Task, UserProfile } from '@/lib/types';
 import { formatProblemTitle, getTaskLink, extractTargetYear } from '@/lib/taskParser';
 import { formatScheduledDateLabel, getTodayIST, getDateOffsetIST } from '@/lib/dateUtils';
+import {
+  groupActiveProblems, isActiveFor, isScheduledFor, matchesQueueSearch,
+  type ActiveProblem, type AudienceFilter,
+} from '@/components/dashboard/rolloutCalendar';
 import PlatformBadge from '@/components/PlatformBadge';
 import { 
   Calendar as CalendarIcon, ChevronLeft, ChevronRight, Trash2, 
@@ -20,8 +24,10 @@ interface ScheduleCalendarProps {
   allCohortTasks?: Task[];
   allUsers?: Pick<UserProfile, 'id' | 'year'>[];
   onDeleteScheduledTask?: (id: number) => Promise<void> | void;
-  deletingScheduledId?: number | null;
+  deletingScheduledIds?: ReadonlySet<number>;
   isCommonMentorOrAdmin?: boolean;
+  isAdmin?: boolean;
+  menteeIds?: ReadonlySet<string>;
   currentUserId?: string;
   onQuickScheduleFocus?: () => void;
 }
@@ -33,6 +39,8 @@ const MONTH_NAMES = [
 
 const WEEKDAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
+const NOBODY: ReadonlySet<string> = new Set();
+
 export default function ScheduleCalendar({
   todayIST,
   maxScheduleDateIST,
@@ -42,15 +50,17 @@ export default function ScheduleCalendar({
   allCohortTasks = [],
   allUsers = [],
   onDeleteScheduledTask,
-  deletingScheduledId,
+  deletingScheduledIds,
   isCommonMentorOrAdmin = false,
+  isAdmin = false,
+  menteeIds = NOBODY,
   currentUserId,
   onQuickScheduleFocus,
 }: ScheduleCalendarProps) {
   // Calendar view mode: 'calendar' vs 'queue' (list)
   const [viewMode, setViewMode] = useState<'calendar' | 'queue'>('calendar');
   const [isExpanded, setIsExpanded] = useState(false);
-  const [selectedYearFilter, setSelectedYearFilter] = useState<'all' | '1' | '2' | '3' | '4' | 'cohort'>('all');
+  const [selectedYearFilter, setSelectedYearFilter] = useState<AudienceFilter>('all');
   const [queueSearch, setQueueSearch] = useState('');
 
   // Initial displayed month and year based on selectedDate or todayIST
@@ -197,71 +207,16 @@ export default function ScheduleCalendar({
     return map;
   }, [allUsers]);
 
-  // Group active rolled-out tasks by date, then by unique problem
-  const activeProblemsByDate = useMemo(() => {
-    const dateMap = new Map<string, Map<string, {
-      key: string;
-      platform: Platform;
-      problem_slug_or_id: string;
-      totalAssigned: number;
-      completedCount: number;
-      targetYears: Set<string>;
-      sampleTask: Task;
-    }>>();
-
-    allCohortTasks.forEach((t) => {
-      if (!t.assigned_date) return;
-
-      let problemsMap = dateMap.get(t.assigned_date);
-      if (!problemsMap) {
-        problemsMap = new Map();
-        dateMap.set(t.assigned_date, problemsMap);
-      }
-
-      const problemKey = `${t.platform}-${t.problem_slug_or_id}`;
-      let group = problemsMap.get(problemKey);
-      if (!group) {
-        group = {
-          key: problemKey,
-          platform: t.platform,
-          problem_slug_or_id: t.problem_slug_or_id,
-          totalAssigned: 0,
-          completedCount: 0,
-          targetYears: new Set<string>(),
-          sampleTask: t,
-        };
-        problemsMap.set(problemKey, group);
-      }
-
-      group.totalAssigned += 1;
-      if (t.status === 'Completed') {
-        group.completedCount += 1;
-      }
-      const studentYear = userYearMap.get(t.assigned_to);
-      if (studentYear) {
-        group.targetYears.add(studentYear);
-      }
-    });
-
-    return dateMap;
-  }, [allCohortTasks, userYearMap]);
+  const activeProblemsByDate = useMemo(
+    () => groupActiveProblems(allCohortTasks, userYearMap, menteeIds),
+    [allCohortTasks, userYearMap, menteeIds]
+  );
 
   // Active unique problems on the currently selected date
-  const activeProblemsForSelectedDate = useMemo(() => {
-    if (!selectedDate) return [];
-    const problemsMap = activeProblemsByDate.get(selectedDate);
-    if (!problemsMap) return [];
-
-    let list = Array.from(problemsMap.values());
-    if (selectedYearFilter !== 'all') {
-      if (selectedYearFilter === 'cohort') {
-        list = list.filter((p) => p.targetYears.size === 0);
-      } else {
-        list = list.filter((p) => p.targetYears.has(selectedYearFilter));
-      }
-    }
-    return list;
-  }, [activeProblemsByDate, selectedDate, selectedYearFilter]);
+  const activeProblemsForSelectedDate = useMemo(
+    () => (activeProblemsByDate.get(selectedDate) || []).filter((p) => isActiveFor(p, selectedYearFilter)),
+    [activeProblemsByDate, selectedDate, selectedYearFilter]
+  );
 
   // Today's month and max schedule month bounds
   const [tY, tM] = useMemo(() => {
@@ -282,27 +237,26 @@ export default function ScheduleCalendar({
     }
   }, [selectedDate, todayIST, onSelectDate]);
 
+  // A day can also be picked in the form above, or from the edge of the month before
+  React.useEffect(() => {
+    const [y, m] = (selectedDate || '').split('-').map(Number);
+    if (!y || !m) return;
+    setDisplayedYear(y);
+    setDisplayedMonth(m - 1);
+  }, [selectedDate]);
+
   // Navigation handlers
+  const showMonth = (totalMonths: number) => {
+    setDisplayedYear(Math.floor(totalMonths / 12));
+    setDisplayedMonth(totalMonths % 12);
+  };
+
   const handlePrevMonth = () => {
-    if (isAtMinMonth) return;
-    setDisplayedMonth((prev) => {
-      if (prev === 0) {
-        setDisplayedYear((y) => y - 1);
-        return 11;
-      }
-      return prev - 1;
-    });
+    if (!isAtMinMonth) showMonth(displayedYear * 12 + displayedMonth - 1);
   };
 
   const handleNextMonth = () => {
-    if (isAtMaxMonth) return;
-    setDisplayedMonth((prev) => {
-      if (prev === 11) {
-        setDisplayedYear((y) => y + 1);
-        return 0;
-      }
-      return prev + 1;
-    });
+    if (!isAtMaxMonth) showMonth(displayedYear * 12 + displayedMonth + 1);
   };
 
   const handleJumpToToday = () => {
@@ -330,15 +284,7 @@ export default function ScheduleCalendar({
       isIn30Days: boolean;
       isBeyond30Days: boolean;
       tasks: ScheduledTask[];
-      activeProblems: Array<{
-        key: string;
-        platform: Platform;
-        problem_slug_or_id: string;
-        totalAssigned: number;
-        completedCount: number;
-        targetYears: Set<string>;
-        sampleTask: Task;
-      }>;
+      activeProblems: ActiveProblem[];
       hasMatchingFilterTask: boolean;
     }> = [];
 
@@ -349,8 +295,7 @@ export default function ScheduleCalendar({
       const y = displayedMonth === 0 ? displayedYear - 1 : displayedYear;
       const dateStr = `${y}-${String(m).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
       const dayTasks = tasksByDate.get(dateStr) || [];
-      const dayActiveMap = activeProblemsByDate.get(dateStr);
-      const dayActiveProblems = dayActiveMap ? Array.from(dayActiveMap.values()) : [];
+      const dayActiveProblems = activeProblemsByDate.get(dateStr) || [];
 
       days.push({
         dateStr,
@@ -371,21 +316,14 @@ export default function ScheduleCalendar({
     for (let d = 1; d <= totalDaysInMonth; d++) {
       const dateStr = `${displayedYear}-${String(displayedMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
       const dayTasks = tasksByDate.get(dateStr) || [];
-      const dayActiveMap = activeProblemsByDate.get(dateStr);
-      const dayActiveProblems = dayActiveMap ? Array.from(dayActiveMap.values()) : [];
+      const dayActiveProblems = activeProblemsByDate.get(dateStr) || [];
       const totalDayQuestions = dayTasks.length + dayActiveProblems.length;
 
       // Check if tasks match selected year filter
       const matchesFilter = selectedYearFilter === 'all' 
         ? totalDayQuestions > 0 
-        : dayTasks.some((t) => {
-            const yr = extractTargetYear(t);
-            if (selectedYearFilter === 'cohort') return !yr;
-            return yr === selectedYearFilter || yr === 'all';
-          }) || dayActiveProblems.some((p) => {
-            if (selectedYearFilter === 'cohort') return p.targetYears.size === 0;
-            return p.targetYears.has(selectedYearFilter);
-          });
+        : dayTasks.some((t) => isScheduledFor(t, selectedYearFilter)) ||
+          dayActiveProblems.some((p) => isActiveFor(p, selectedYearFilter));
 
       days.push({
         dateStr,
@@ -409,8 +347,7 @@ export default function ScheduleCalendar({
       const y = displayedMonth === 11 ? displayedYear + 1 : displayedYear;
       const dateStr = `${y}-${String(m).padStart(2, '0')}-${String(i).padStart(2, '0')}`;
       const dayTasks = tasksByDate.get(dateStr) || [];
-      const dayActiveMap = activeProblemsByDate.get(dateStr);
-      const dayActiveProblems = dayActiveMap ? Array.from(dayActiveMap.values()) : [];
+      const dayActiveProblems = activeProblemsByDate.get(dateStr) || [];
 
       days.push({
         dateStr,
@@ -431,29 +368,16 @@ export default function ScheduleCalendar({
   }, [displayedYear, displayedMonth, todayIST, maxScheduleDateIST, selectedDate, tasksByDate, activeProblemsByDate, selectedYearFilter]);
 
   // Selected date scheduled tasks
-  const selectedDateTasks = useMemo(() => {
-    return tasksByDate.get(selectedDate) || [];
-  }, [tasksByDate, selectedDate]);
+  const selectedDateTasks = useMemo(
+    () => (tasksByDate.get(selectedDate) || []).filter((t) => isScheduledFor(t, selectedYearFilter)),
+    [tasksByDate, selectedDate, selectedYearFilter]
+  );
 
   // Filtered queue tasks (for Queue / List view)
-  const filteredQueueTasks = useMemo(() => {
-    return pendingScheduledTasks.filter((t) => {
-      const targetYear = extractTargetYear(t);
-      if (selectedYearFilter !== 'all') {
-        if (selectedYearFilter === 'cohort' && targetYear) return false;
-        if (selectedYearFilter !== 'cohort' && targetYear !== selectedYearFilter && targetYear !== 'all') return false;
-      }
-      if (queueSearch.trim()) {
-        const q = queueSearch.toLowerCase().trim();
-        const matchesTitle = t.problem_slug_or_id.toLowerCase().includes(q);
-        const matchesPlatform = t.platform.toLowerCase().includes(q);
-        const matchesDate = t.scheduled_date.includes(q);
-        const matchesYear = targetYear ? targetYear.includes(q) : 'cohort'.includes(q);
-        return matchesTitle || matchesPlatform || matchesDate || matchesYear;
-      }
-      return true;
-    });
-  }, [pendingScheduledTasks, selectedYearFilter, queueSearch]);
+  const filteredQueueTasks = useMemo(
+    () => pendingScheduledTasks.filter((t) => isScheduledFor(t, selectedYearFilter) && matchesQueueSearch(t, queueSearch)),
+    [pendingScheduledTasks, selectedYearFilter, queueSearch]
+  );
 
   const selectedDateLabel = useMemo(() => {
     return formatScheduledDateLabel(selectedDate, todayIST);
@@ -476,8 +400,8 @@ export default function ScheduleCalendar({
     const targetYear = extractTargetYear(task);
     const isYearWide = !!targetYear;
     // Owner can always cancel their own question.
-    // Common Mentor or Admin can manage year-wide curriculum questions.
-    return isOwner || (isCommonMentorOrAdmin && isYearWide);
+    // Common Mentor or Admin can manage year-wide curriculum questions. Admins can cancel every question.
+    return isOwner || isAdmin || (isCommonMentorOrAdmin && isYearWide);
   };
 
   return (
@@ -671,6 +595,7 @@ export default function ScheduleCalendar({
                       : 'hover:bg-surface-100 dark:hover:bg-surface-800 text-surface-600 dark:text-surface-300'
                   }`}
                   title={isAtMinMonth ? 'Cannot navigate to past months' : 'Previous month'}
+                  aria-label="Previous month"
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
@@ -684,6 +609,7 @@ export default function ScheduleCalendar({
                       : 'hover:bg-surface-100 dark:hover:bg-surface-800 text-surface-600 dark:text-surface-300'
                   }`}
                   title={isAtMaxMonth ? 'Cannot navigate beyond 30 days' : 'Next month'}
+                  aria-label="Next month"
                 >
                   <ChevronRight className="w-4 h-4" />
                 </button>
@@ -714,7 +640,10 @@ export default function ScheduleCalendar({
 
                 // Cell styling
                 let cellStyle = 'bg-white dark:bg-surface-850 border border-surface-200 dark:border-surface-800';
-                if (!isCurrentMonth) {
+                if (!isCurrentMonth && isSelectable) {
+                  // Quiet, but it can be picked
+                  cellStyle = 'bg-surface-50/40 dark:bg-surface-900/30 border border-transparent opacity-70';
+                } else if (!isCurrentMonth) {
                   cellStyle = 'bg-surface-50/40 dark:bg-surface-900/30 border-transparent text-surface-400/50 dark:text-surface-600/50 opacity-40 cursor-not-allowed';
                 } else if (isPast) {
                   cellStyle = 'bg-surface-100/40 dark:bg-surface-900/40 border-surface-200/30 dark:border-surface-800/30 text-surface-400/50 dark:text-surface-600/50 opacity-35 cursor-not-allowed';
@@ -787,6 +716,16 @@ export default function ScheduleCalendar({
                         onSelectDate(day.dateStr);
                       }
                     }}
+                    {...(isSelectable && {
+                      role: 'button',
+                      tabIndex: 0,
+                      'aria-pressed': isSelected,
+                      onKeyDown: (e: React.KeyboardEvent) => {
+                        if (e.key !== 'Enter' && e.key !== ' ') return;
+                        e.preventDefault();
+                        onSelectDate(day.dateStr);
+                      },
+                    })}
                     className={`min-h-[58px] sm:min-h-[68px] rounded-xl p-1.5 sm:p-2 flex flex-col justify-between transition-all select-none relative ${cellStyle} ${
                       isSelectable ? 'cursor-pointer hover:shadow-xs' : 'cursor-not-allowed'
                     }`}
@@ -931,11 +870,11 @@ export default function ScheduleCalendar({
                                   onDeleteScheduledTask(task.id);
                                 }
                               }}
-                              disabled={deletingScheduledId === task.id}
+                              disabled={deletingScheduledIds?.has(task.id)}
                               className="p-1.5 rounded-lg text-surface-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors"
                               title="Cancel scheduled question"
                             >
-                              {deletingScheduledId === task.id ? (
+                              {deletingScheduledIds?.has(task.id) ? (
                                 <Loader2 className="w-4 h-4 animate-spin text-rose-500" />
                               ) : (
                                 <Trash2 className="w-4 h-4" />
@@ -951,7 +890,7 @@ export default function ScheduleCalendar({
                 <div className="p-4 rounded-xl bg-surface-50/60 dark:bg-surface-850/60 border border-dashed border-surface-200 dark:border-surface-800 text-center flex flex-col items-center justify-center gap-1.5">
                   <CalendarIcon className="w-5 h-5 text-surface-300 dark:text-surface-600" />
                   <p className="text-xs font-semibold text-surface-600 dark:text-surface-400">
-                    No questions scheduled for {selectedDateLabel} yet.
+                    {selectedYearFilter === 'all' ? `No questions scheduled for ${selectedDateLabel} yet.` : `No questions for this filter on ${selectedDateLabel}.`}
                   </p>
                   {onQuickScheduleFocus && (
                     <p className="text-[11px] text-surface-400 dark:text-surface-500 max-w-sm">
@@ -1118,11 +1057,11 @@ export default function ScheduleCalendar({
                                 onDeleteScheduledTask(task.id);
                               }
                             }}
-                            disabled={deletingScheduledId === task.id}
+                            disabled={deletingScheduledIds?.has(task.id)}
                             className="p-1 rounded text-surface-400 hover:text-rose-600 transition-colors"
                             title="Cancel scheduled question"
                           >
-                            {deletingScheduledId === task.id ? (
+                            {deletingScheduledIds?.has(task.id) ? (
                               <Loader2 className="w-3.5 h-3.5 animate-spin text-rose-500" />
                             ) : (
                               <Trash2 className="w-3.5 h-3.5" />

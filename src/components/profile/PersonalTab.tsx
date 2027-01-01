@@ -3,10 +3,11 @@
 import type { CSSProperties } from 'react';
 import { ArrowUpRight, Phone } from 'lucide-react';
 import PlatformLogo from '@/components/PlatformLogo';
-import { cleanAtCoderHandle, cleanCodeforcesHandle, cleanLeetCodeHandle, getAtCoderProfileUrl, getCodeforcesProfileUrl, getLeetCodeProfileUrl } from '@/lib/handles';
+import { cleanAtCoderHandle, cleanCodeforcesHandle, cleanLeetCodeHandle, getAtCoderProfileUrl, getCodeforcesProfileUrl, getLeetCodeProfileUrl, isWrongLink } from '@/lib/handles';
 import { hasAtCoderField } from '@/lib/judge';
 import type { ProfileAnalyticsPayload } from '@/lib/profileAnalytics';
 import type { UserProfile } from '@/lib/types';
+import { isHandleEdited, syncFor } from './profileState';
 import AccountFacts from './settings/AccountFacts';
 import ContactView from './settings/ContactView';
 import LeetCodeNote from './settings/LeetCodeNote';
@@ -19,9 +20,10 @@ import PanelHeader from './ui/PanelHeader';
 const step = (i: number) => ({ '--i': i }) as CSSProperties;
 
 /** Under a handle: where it leads, or what saving it empty does. */
-function HandleNote({ href, name, handle, saved }: { href: string | null; name: string; handle: string; saved: string }) {
+function HandleNote({ href, name, text, handle, saved }: { href: string | null; name: string; text: string; handle: string; saved: string }) {
   if (!href) {
-    return saved ? <p className="mt-2 text-[13px] leading-5 text-surface-500 dark:text-surface-400">Saving will unlink {saved} from your profile.</p> : null;
+    const note = isWrongLink(text, handle) ? `This is not the link of a ${name} profile.` : saved && `Saving will unlink ${saved} from your profile.`;
+    return note ? <p className="mt-2 text-[13px] leading-5 text-surface-500 dark:text-surface-400">{note}</p> : null;
   }
   return (
     <a
@@ -46,6 +48,7 @@ export interface HandleFields {
 interface PersonalTabProps {
   profile: UserProfile;
   analytics: ProfileAnalyticsPayload | null;
+  analyticsFailed: boolean;
   isOwnProfile: boolean;
   viewerIsAdmin: boolean;
   canEdit: boolean;
@@ -61,6 +64,7 @@ interface PersonalTabProps {
 export default function PersonalTab({
   profile,
   analytics,
+  analyticsFailed,
   isOwnProfile,
   viewerIsAdmin,
   canEdit,
@@ -86,7 +90,7 @@ export default function PersonalTab({
           <AccountFacts profile={profile} isOwnProfile={false} />
         </section>
         <section className="panel rise p-4 sm:p-5 lg:col-span-12" style={step(2)}>
-          {mentorship ? <MentorshipOverview mentorship={mentorship} firstName={firstName} canViewDetails={seesNames} /> : <MentorshipPending />}
+          {mentorship ? <MentorshipOverview mentorship={mentorship} firstName={firstName} canViewDetails={seesNames} /> : <MentorshipPending failed={analyticsFailed} />}
         </section>
       </div>
     );
@@ -100,9 +104,9 @@ export default function PersonalTab({
   const savedAt = cleanAtCoderHandle(profile.atcoder_handle);
   // The column is missing until its migration has been run
   const hasAtCoder = hasAtCoderField(profile);
-  const lcEdited = lc !== savedLc;
-  const cfEdited = cf !== savedCf;
-  const atEdited = hasAtCoder && at !== savedAt;
+  const lcEdited = isHandleEdited(fields.lc, profile.lc_handle, cleanLeetCodeHandle);
+  const cfEdited = isHandleEdited(fields.cf, profile.cf_handle, cleanCodeforcesHandle);
+  const atEdited = hasAtCoder && isHandleEdited(fields.at, profile.atcoder_handle, cleanAtCoderHandle);
   const contactEdited = fields.contact.trim() !== (profile.contact_number || '');
   const changed = [
     lcEdited && 'LeetCode username',
@@ -112,9 +116,9 @@ export default function PersonalTab({
   ].filter((name): name is string => Boolean(name));
   // Saved, and the stats of the new handles are on their way
   const syncing = saving && saveSuccess;
-  const failed = (sync?: { connected: boolean; status: string }) => Boolean(sync?.connected && sync.status !== 'ok') && !syncing;
-  const lcFailed = failed(analytics?.leetcode) && !lcEdited;
-  const cfFailed = failed(analytics?.codeforces) && !cfEdited;
+  const failed = (sync?: { status: string }) => Boolean(sync && sync.status !== 'ok') && !syncing;
+  const lcFailed = failed(syncFor(analytics?.leetcode, savedLc)) && !lcEdited;
+  const cfFailed = failed(syncFor(analytics?.codeforces, savedCf)) && !cfEdited;
 
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 [&>*]:min-w-0">
@@ -149,7 +153,7 @@ export default function PersonalTab({
               placeholder="e.g. johndoe"
               onChange={(next) => onChange({ lc: next })}
             >
-              <HandleNote href={getLeetCodeProfileUrl(lc)} name="LeetCode" handle={lc} saved={savedLc} />
+              <HandleNote href={getLeetCodeProfileUrl(lc)} name="LeetCode" text={fields.lc} handle={lc} saved={savedLc} />
               <LeetCodeNote own={isOwnProfile} needsAction={lcFailed} className="mt-3" />
             </TextField>
 
@@ -164,7 +168,7 @@ export default function PersonalTab({
               placeholder="e.g. tourist"
               onChange={(next) => onChange({ cf: next })}
             >
-              <HandleNote href={getCodeforcesProfileUrl(cf)} name="Codeforces" handle={cf} saved={savedCf} />
+              <HandleNote href={getCodeforcesProfileUrl(cf)} name="Codeforces" text={fields.cf} handle={cf} saved={savedCf} />
             </TextField>
 
             {hasAtCoder && (
@@ -178,7 +182,7 @@ export default function PersonalTab({
                 placeholder="e.g. tourist"
                 onChange={(next) => onChange({ at: next })}
               >
-                <HandleNote href={getAtCoderProfileUrl(at)} name="AtCoder" handle={at} saved={savedAt} />
+                <HandleNote href={getAtCoderProfileUrl(at)} name="AtCoder" text={fields.at} handle={at} saved={savedAt} />
               </TextField>
             )}
 
@@ -226,7 +230,7 @@ export default function PersonalTab({
               <WhoSeesNames whose={isOwnProfile ? 'you, your' : `${firstName}, their`} className="mt-auto pt-4" />
             </>
           ) : (
-            <MentorshipPending />
+            <MentorshipPending failed={analyticsFailed} />
           )}
         </section>
       </div>

@@ -34,7 +34,7 @@ BEGIN
   )
   VALUES (
     NEW.id,
-    COALESCE(NEW.raw_user_meta_data ->> 'role', 'user'),
+    'user', -- Never what the browser sends: anybody could sign up as an admin
     'pending', -- Always pending approval by default
     COALESCE(
       NEW.raw_user_meta_data ->> 'full_name',

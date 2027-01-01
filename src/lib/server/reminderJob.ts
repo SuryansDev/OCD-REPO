@@ -1,4 +1,5 @@
 import { getDateOffsetIST, getTodayIST } from '../dateUtils';
+import { fetchAllRows } from '../fetchAllRows';
 import { STREAK_REMINDER, buildStreakEmail, isStreakAtRisk, selectReminderCandidates } from '../reminders';
 import { fetchAllUserStats, recalculateUserStreak, syncAllUserStreaksFromDB } from '../syncEngine';
 import { verifyUserTasks } from '../verification';
@@ -36,21 +37,24 @@ export async function sendStreakReminders(
   const yesterday = getDateOffsetIST(-1);
   await syncAllUserStreaksFromDB(supabase);
 
-  const [usersRes, streaks, logRes] = await Promise.all([
-    supabase
-      .from('users')
-      .select('id, full_name, email, year, role, approval_status, cf_handle, lc_handle')
-      .in('year', enabledYears)
-      .eq('approval_status', 'approved'),
+  const [students, streaks, logRes] = await Promise.all([
+    fetchAllRows<any>((from, to) =>
+      supabase
+        .from('users')
+        .select('id, full_name, email, year, role, approval_status, cf_handle, lc_handle')
+        .in('year', enabledYears)
+        .eq('approval_status', 'approved')
+        .order('id', { ascending: true })
+        .range(from, to)
+    ).catch((err: Error) => ({ error: err })),
     fetchAllUserStats(supabase),
     supabase.from('email_log').select('user_id').eq('kind', STREAK_REMINDER).eq('sent_on', today),
   ]);
-  if (usersRes.error || logRes.error) {
-    return nothing(`Reminders were skipped: ${(usersRes.error || logRes.error).message}`);
-  }
+  if ('error' in students) return nothing(`Reminders were skipped: ${students.error.message}`);
+  if (logRes.error) return nothing(`Reminders were skipped: ${logRes.error.message}`);
 
   const candidates = selectReminderCandidates({
-    students: usersRes.data || [],
+    students,
     streaks,
     enabledYears,
     alreadySent: (logRes.data || []).map((l: any) => l.user_id),

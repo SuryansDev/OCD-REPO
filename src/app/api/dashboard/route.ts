@@ -16,6 +16,13 @@ function unwrap<T>({ data, error }: { data: T | null; error: { message: string }
   return data as T;
 }
 
+/** Somebody of a mentorship, or null when they were deactivated. Admins need no approval. */
+function activeMember(person: any) {
+  if (!person || (person.approval_status !== 'approved' && person.role !== 'admin')) return null;
+  const { role, approval_status, ...member } = person;
+  return member;
+}
+
 // GET /api/dashboard — everything the dashboard needs in one request
 export async function GET(request: NextRequest) {
   const access = await getViewer(request);
@@ -67,7 +74,7 @@ export async function GET(request: NextRequest) {
         .then(unwrap),
       admin
         .from('mentorship_requests')
-        .select(`id, mentee_id, mentor_id, status, created_at, mentee:users!mentorship_requests_mentee_id_fkey(${MEMBER_COLUMNS})`)
+        .select(`id, mentee_id, mentor_id, status, created_at, mentee:users!mentorship_requests_mentee_id_fkey(${MEMBER_COLUMNS}, role, approval_status)`)
         .eq('mentor_id', profile.id)
         .eq('status', 'pending')
         .order('created_at', { ascending: false })
@@ -80,7 +87,8 @@ export async function GET(request: NextRequest) {
     ]);
 
     // Read on its own: it fails until add_atcoder_and_submissions.sql has been run
-    const askedBy = (incomingRequests as any[]).map((r) => r.mentee_id);
+    const requests = (incomingRequests as any[]).map((r) => ({ ...r, mentee: activeMember(r.mentee) })).filter((r) => r.mentee);
+    const askedBy = requests.map((r) => r.mentee_id);
     const { data: atcoder } = askedBy.length
       ? await admin.from('users').select('id, atcoder_handle').in('id', askedBy)
       : { data: null };
@@ -95,7 +103,7 @@ export async function GET(request: NextRequest) {
         profile,
         myTasks,
         assignedTasks,
-        mentees: (mentees as any[]).map((m) => m.mentee).filter(Boolean),
+        mentees: (mentees as any[]).map(({ mentee }) => activeMember(mentee)).filter(Boolean),
         mentors: (mentors as any[]).map((m) => m.mentor).filter(Boolean),
         users: users.map((u: any) => ({
           ...u,
@@ -103,9 +111,9 @@ export async function GET(request: NextRequest) {
           accepting: !notAccepting.has(u.id),
         })),
         pendingRequests,
-        incomingRequests: (incomingRequests as any[]).map((r) => ({
+        incomingRequests: requests.map((r) => ({
           ...r,
-          mentee: r.mentee && { ...r.mentee, atcoder_handle: atcoderHandles.get(r.mentee_id) ?? null },
+          mentee: { ...r.mentee, atcoder_handle: atcoderHandles.get(r.mentee_id) ?? null },
         })),
       },
       { headers: { 'Cache-Control': 'no-store' } }

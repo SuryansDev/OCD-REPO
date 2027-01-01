@@ -11,8 +11,14 @@ const FINISH_MS = 260;
 function opensAnotherPage(event: MouseEvent): boolean {
   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return false;
   const link = (event.target as Element | null)?.closest?.('a');
-  if (!link?.href || (link.target && link.target !== '_self') || link.hasAttribute('download')) return false;
-  const to = new URL(link.href);
+  // A link inside a drawing (SVG) has an object as its href
+  if (!link?.href || typeof link.href !== 'string' || (link.target && link.target !== '_self') || link.hasAttribute('download')) return false;
+  let to: URL;
+  try {
+    to = new URL(link.href);
+  } catch {
+    return false;
+  }
   return to.origin === location.origin && to.pathname + to.search !== location.pathname + location.search;
 }
 

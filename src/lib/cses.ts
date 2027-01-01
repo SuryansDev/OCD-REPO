@@ -26,7 +26,6 @@ export const CSES_PROBLEMS: Record<string, string> = {
   '2431': 'Digit Queries',
   '2162': 'Josephus Problem I',
   '2163': 'Josephus Problem II',
-  '2430': 'Grid Paths',
 
   // Sorting and Searching
   '1621': 'Distinct Numbers',
@@ -55,7 +54,7 @@ export const CSES_PROBLEMS: Record<string, string> = {
   '1660': 'Subarray Sums I',
   '1661': 'Subarray Sums II',
   '1662': 'Subarray Divisibility',
-  '2428': 'Subarray Distinct Values',
+  '2428': 'Distinct Values Subarrays II',
   '1085': 'Array Division',
   '1076': 'Sliding Window Median',
   '1077': 'Sliding Window Cost',
@@ -68,7 +67,7 @@ export const CSES_PROBLEMS: Record<string, string> = {
   '1635': 'Coin Combinations I',
   '1636': 'Coin Combinations II',
   '1637': 'Removing Digits',
-  '1638': 'Grid Paths',
+  '1638': 'Grid Paths I',
   '1158': 'Book Shop',
   '1746': 'Array Description',
   '2413': 'Counting Towers',
@@ -97,15 +96,15 @@ export const CSES_PROBLEMS: Record<string, string> = {
   '1195': 'Flight Discount',
   '1196': 'Flight Routes',
   '1197': 'Cycle Finding',
-  '1675': 'Road Preparation',
+  '1675': 'Road Reparation',
   '1676': 'Road Construction',
   '1679': 'Course Schedule',
   '1680': 'Longest Flight Route',
   '1681': 'Game Routes',
   '1202': 'Investigation',
   '1750': 'Planets Queries I',
-  '1751': 'Planets Queries II',
-  '1160': 'Planets Cycles',
+  '1751': 'Planets Cycles',
+  '1160': 'Planets Queries II',
   '1678': 'Round Trip II',
   '1682': 'Flight Routes Check',
   '1683': 'Planets and Kingdoms',
@@ -124,7 +123,7 @@ export const CSES_PROBLEMS: Record<string, string> = {
   '1650': 'Range Xor Queries',
   '1651': 'Range Update Queries',
   '1652': 'Forest Queries',
-  '1734': 'Prefix Sum Queries',
+  '1734': 'Distinct Values Queries',
   '1735': 'Range Updates and Sums',
   '1736': 'Polynomial Queries',
   '1737': 'Range Queries and Copies',
@@ -136,7 +135,6 @@ export const CSES_PROBLEMS: Record<string, string> = {
   '1144': 'Salary Queries',
   '1190': 'Subarray Sum Queries',
   '2416': 'Increasing Array Queries',
-  '1732': 'Distinct Values Queries',
 
   // Tree Algorithms
   '1674': 'Subordinates',
@@ -182,18 +180,20 @@ export const CSES_PROBLEMS: Record<string, string> = {
   // String Algorithms
   '1731': 'Word Combinations',
   '1753': 'String Matching',
-  '1110': 'Finding Borders',
-  '1111': 'Finding Periods',
-  '1112': 'Minimal Rotation',
+  '1732': 'Finding Borders',
+  '1733': 'Finding Periods',
+  '1110': 'Minimal Rotation',
+  '1111': 'Longest Palindrome',
+  '1112': 'Required Substring',
   '2102': 'Finding Patterns',
   '2103': 'Counting Patterns',
   '2104': 'Pattern Positions',
   '2105': 'Distinct Substrings',
   '2106': 'Repeating Substring',
   '2107': 'String Functions',
-  '2110': 'Substring Order I',
-  '2111': 'Substring Order II',
-  '2112': 'Substring Distribution',
+  '2108': 'Substring Order I',
+  '2109': 'Substring Order II',
+  '2110': 'Substring Distribution',
 
   // Geometry
   '2189': 'Point Location Test',
@@ -226,11 +226,12 @@ export function extractCsesTaskId(input: string): string | null {
 
   // CSES URLs
   if (trimmed.toLowerCase().includes('cses.fi')) {
-    const taskMatch = trimmed.match(/(?:task|view|result)\/([a-zA-Z0-9_\-]+)/i);
+    const taskMatch = trimmed.match(/(?:task|view)\/(\d+)/i);
     if (taskMatch) {
       return taskMatch[1];
     }
-    const fallbackMatch = trimmed.match(/cses\.fi\/.*?(\d+)/i);
+    // Also /problemset/stats/1068, but not /problemset/result/…, which is the number of a submission
+    const fallbackMatch = trimmed.match(/cses\.fi\/problemset\/(?:(?!result\/)[a-z]+\/)?(\d+)/i);
     if (fallbackMatch) {
       return fallbackMatch[1];
     }

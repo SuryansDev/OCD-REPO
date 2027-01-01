@@ -5,9 +5,11 @@ import { createClient } from '@/lib/supabase/client';
 import { useRouter } from 'next/navigation';
 import LogoLoader from '@/components/motion/LogoLoader';
 import { Code2, CheckCircle2, Loader2, ArrowRight, LogOut, ShieldCheck, AlertCircle } from 'lucide-react';
-import { cleanAtCoderHandle, cleanCodeforcesHandle, cleanLeetCodeHandle } from '@/lib/handles';
+import { cleanAtCoderHandle, cleanCodeforcesHandle, cleanLeetCodeHandle, isWrongLink } from '@/lib/handles';
 import { hasAtCoderField } from '@/lib/judge';
 import DarkModeToggle from '@/components/DarkModeToggle';
+import { clearDashboardCache } from '@/lib/dashboardCache';
+import { saveProfile } from './saveProfile';
 
 export default function OnboardingPage() {
   const [user, setUser] = useState<any>(null);
@@ -24,6 +26,7 @@ export default function OnboardingPage() {
   const [hasAtCoder, setHasAtCoder] = useState(false);
 
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const router = useRouter();
@@ -37,22 +40,31 @@ export default function OnboardingPage() {
         return;
       }
 
-      const email = user.email?.toLowerCase().trim() || '';
-      if (!email.endsWith('@nitkkr.ac.in')) {
-        await supabase.auth.signOut();
-        router.push('/login?error=Only official @nitkkr.ac.in college Google accounts are allowed.');
-        return;
-      }
-
       // Check if profile is already complete
-      const { data: profile } = await supabase
+      const { data: profile, error: profileError } = await supabase
         .from('users')
         .select('*')
         .eq('id', user.id)
-        .single();
+        .maybeSingle();
+
+      // Without an answer nobody knows whether this is a new student
+      if (profileError) {
+        setLoadFailed(true);
+        setLoading(false);
+        return;
+      }
 
       if (profile?.role === 'admin') {
         router.push('/admin');
+        return;
+      }
+
+      // Somebody from outside is fine once an admin has let them in
+      const email = user.email?.toLowerCase().trim() || '';
+      if (!email.endsWith('@nitkkr.ac.in') && profile?.approval_status !== 'approved') {
+        await supabase.auth.signOut();
+        clearDashboardCache();
+        router.push(`/login?error=${encodeURIComponent('Only official @nitkkr.ac.in college Google accounts are allowed.')}`);
         return;
       }
 
@@ -94,35 +106,30 @@ export default function OnboardingPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
+    const wrong = [
+      ['Codeforces', formData.cf_handle, cleanCodeforcesHandle],
+      ['LeetCode', formData.lc_handle, cleanLeetCodeHandle],
+      ['AtCoder', formData.atcoder_handle, cleanAtCoderHandle],
+    ].find(([, text, clean]) => isWrongLink(text as string, (clean as typeof cleanCodeforcesHandle)(text as string)));
+    if (wrong) {
+      setError(`That is not the link of a ${wrong[0]} profile. Enter your username instead.`);
+      return;
+    }
     setSaving(true);
     setError(null);
 
-    const fullName =
-      user.user_metadata?.full_name ||
-      user.user_metadata?.name ||
-      user.email?.split('@')[0] ||
-      'Student';
+    const problem = await saveProfile(supabase, user, {
+      roll_number: formData.roll_number.trim(),
+      year: formData.year,
+      branch: formData.branch,
+      contact_number: formData.contact_number.trim(),
+      cf_handle: cleanCodeforcesHandle(formData.cf_handle) || formData.cf_handle.trim(),
+      lc_handle: cleanLeetCodeHandle(formData.lc_handle) || formData.lc_handle.trim(),
+      ...(hasAtCoder ? { atcoder_handle: cleanAtCoderHandle(formData.atcoder_handle) || null } : {}),
+    });
 
-    const { error: upsertError } = await supabase.from('users').upsert(
-      {
-        id: user.id,
-        email: user.email,
-        full_name: fullName,
-        role: 'user',
-        approval_status: 'pending',
-        roll_number: formData.roll_number.trim(),
-        year: formData.year,
-        branch: formData.branch,
-        contact_number: formData.contact_number.trim(),
-        cf_handle: cleanCodeforcesHandle(formData.cf_handle) || formData.cf_handle.trim(),
-        lc_handle: cleanLeetCodeHandle(formData.lc_handle) || formData.lc_handle.trim(),
-        ...(hasAtCoder ? { atcoder_handle: cleanAtCoderHandle(formData.atcoder_handle) || null } : {}),
-      },
-      { onConflict: 'id' }
-    );
-
-    if (upsertError) {
-      setError(upsertError.message);
+    if (problem) {
+      setError(problem);
       setSaving(false);
       return;
     }
@@ -132,6 +139,7 @@ export default function OnboardingPage() {
 
   const handleSignOut = async () => {
     await supabase.auth.signOut();
+    clearDashboardCache();
     router.push('/login');
   };
 
@@ -139,6 +147,18 @@ export default function OnboardingPage() {
     return (
       <div className="min-h-screen flex items-center justify-center bg-surface-50 dark:bg-surface-950 transition-colors duration-150">
         <LogoLoader label="Getting your account ready…" />
+      </div>
+    );
+  }
+
+  if (loadFailed) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-4 bg-surface-50 dark:bg-surface-950 transition-colors duration-150">
+        <div className="glass-card rounded-3xl p-8 max-w-md w-full text-center">
+          <h1 className="text-xl font-bold text-surface-900 dark:text-surface-100">Your account could not be loaded</h1>
+          <p className="text-surface-500 dark:text-surface-400 text-sm mt-2 mb-6">Nothing is wrong with it. Please try again in a moment.</p>
+          <button type="button" onClick={() => window.location.reload()} className="btn-primary w-full">Try again</button>
+        </div>
       </div>
     );
   }

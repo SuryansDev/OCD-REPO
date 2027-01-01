@@ -12,7 +12,7 @@ import {
 import { ArrowUpRight, LineChart } from 'lucide-react';
 import RatingPlot from './rating/RatingPlot';
 import RatingSummary from './rating/RatingSummary';
-import { SERIES, pointsInRange, type SeriesKey, type TimeRange } from './rating/scale';
+import { SERIES, pointsInRange, realDelta, withoutPlacement, type SeriesKey, type TimeRange } from './rating/scale';
 import PanelHeader from './ui/PanelHeader';
 
 interface RatingChartProps {
@@ -62,7 +62,7 @@ export default function RatingChart({
       mode === 'both' && (cf.empty || lc.empty) ? history : { cf: cf.points, lc: lc.points };
     return {
       visible: points,
-      stats: { cf: computeRatingSeriesStats(points.cf), lc: computeRatingSeriesStats(points.lc) },
+      stats: { cf: computeRatingSeriesStats(withoutPlacement(points.cf)), lc: computeRatingSeriesStats(points.lc) },
       nothingInRange: { cf: cf.empty, lc: lc.empty },
     };
   }, [history, range, mode]);
@@ -119,7 +119,7 @@ export default function RatingChart({
   }
 
   const missing = shown.filter((s) => nothingInRange[s]).map((s) => SERIES[s].platform);
-  const hasBars = rounds.some((p) => p.delta);
+  const hasBars = rounds.some((p) => realDelta(p));
 
   return (
     <section className="panel p-4 sm:p-5 h-full flex flex-col">

@@ -5,6 +5,7 @@ import { Info, TrendingDown, TrendingUp } from 'lucide-react';
 import CountUp from '@/components/motion/CountUp';
 import PlatformLogo from '@/components/PlatformLogo';
 import { formatShortDateLabel, type RatingPoint, type RatingSeriesStats } from '@/lib/profileAnalytics';
+import { deltaColor } from '../contests/format';
 import styles from './rating.module.css';
 import { SERIES, seriesOf, signed, tierColor, type SeriesKey } from './scale';
 
@@ -13,11 +14,11 @@ const INK = 'text-surface-900 dark:text-white';
 
 function Change({ delta, plain, children }: { delta: number | null; plain?: boolean; children?: ReactNode }) {
   if (delta === null) return null;
-  const Icon = delta >= 0 ? TrendingUp : TrendingDown;
-  const color = `var(--delta-${delta >= 0 ? 'up' : 'down'})`;
+  const Icon = delta > 0 ? TrendingUp : TrendingDown;
+  const color = deltaColor(delta);
   return (
     <span className={`inline-flex items-baseline gap-1 text-[13px] whitespace-nowrap ${MUTED}`}>
-      {!plain && <Icon aria-hidden="true" className="w-3.5 h-3.5 self-center" style={{ color }} />}
+      {!plain && delta !== 0 && <Icon aria-hidden="true" className="w-3.5 h-3.5 self-center" style={{ color }} />}
       <span className="font-semibold tabular-nums" style={{ color }}>
         {signed(delta)}
       </span>

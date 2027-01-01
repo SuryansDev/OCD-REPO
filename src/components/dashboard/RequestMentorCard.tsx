@@ -6,13 +6,13 @@ import { Clock } from 'lucide-react';
 import MentorPicker from './MentorPicker';
 import type { MentorRatings } from './mentors';
 
-export default function RequestMentorCard({ users, leaderboard, mentors, pendingRequests, busyId, onRequest, onCancel }: {
+export default function RequestMentorCard({ users, leaderboard, mentors, pendingRequests, busyIds, onRequest, onCancel }: {
   users: MentorOption[];
   /** Where the ratings come from. */
   leaderboard: any[];
   mentors: UserProfile[];
   pendingRequests: any[];
-  busyId: number | null;
+  busyIds: ReadonlySet<number>;
   onRequest: (mentorId: string) => Promise<boolean>;
   onCancel: (requestId: number) => void;
 }) {
@@ -62,11 +62,11 @@ export default function RequestMentorCard({ users, leaderboard, mentors, pending
                   </div>
                   <button
                     onClick={() => onCancel(r.id)}
-                    disabled={busyId === r.id}
+                    disabled={busyIds.has(r.id)}
                     className="text-xs text-red-600 hover:text-red-700 font-semibold px-2 py-1 rounded hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors shrink-0 disabled:opacity-50"
                     title="Cancel request"
                   >
-                    {busyId === r.id ? 'Cancelling...' : 'Cancel'}
+                    {busyIds.has(r.id) ? 'Cancelling...' : 'Cancel'}
                   </button>
                 </li>
               ))}

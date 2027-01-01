@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { executeDailySync } from '@/lib/syncEngine';
+import { executeDailySync, withoutPeople } from '@/lib/syncEngine';
 import { isCronRequest } from '@/lib/server/viewer';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
+export const maxDuration = 60;
 
 const NO_STORE_HEADERS = {
   'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
@@ -25,11 +26,11 @@ async function handleCronSync(request: NextRequest) {
   try {
     const force = searchParams.get('force') === 'true';
     const budgetParam = parseInt(searchParams.get('budget') || '', 10);
-    // Stay cleanly below Vercel cron/serverless timeout ceilings (~48s default) while guaranteeing
+    // Stay cleanly below maxDuration (~48s default, 50s at most) while guaranteeing
     // 100% completion of task rollouts, IST streaks (<1s), and stale-first LC/CF platform updates.
     const maxExecutionMs =
-      Number.isFinite(budgetParam) && budgetParam >= 10_000 && budgetParam <= 240_000
-        ? budgetParam
+      Number.isFinite(budgetParam) && budgetParam >= 10_000
+        ? Math.min(budgetParam, 50_000)
         : 48_000;
 
     const supabase = createAdminSupabaseClient();
@@ -41,7 +42,7 @@ async function handleCronSync(request: NextRequest) {
       force,
     });
 
-    return NextResponse.json(result, { status: 200, headers: NO_STORE_HEADERS });
+    return NextResponse.json(withoutPeople(result), { status: 200, headers: NO_STORE_HEADERS });
   } catch (err: any) {
     console.error('[CronSync] Unhandled error during cron sync:', err);
     return NextResponse.json(

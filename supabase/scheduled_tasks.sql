@@ -21,23 +21,35 @@ CREATE INDEX IF NOT EXISTS idx_scheduled_tasks_mentor ON public.scheduled_tasks 
 -- Enable RLS
 ALTER TABLE public.scheduled_tasks ENABLE ROW LEVEL SECURITY;
 
--- Mentors can view their own scheduled tasks; Admins can view all
-CREATE POLICY "Mentors can view own scheduled tasks" 
-  ON public.scheduled_tasks FOR SELECT 
-  USING (mentor_id = auth.uid() OR public.is_admin());
+-- security_hardening.sql has stricter rules. Where it has been run, they stay as they are.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'protect_user_columns') THEN
+    RAISE NOTICE 'The access rules were left as they are: security_hardening.sql has stricter ones.';
+    RETURN;
+  END IF;
 
--- Mentors can create scheduled tasks for their cohort
-CREATE POLICY "Mentors can insert own scheduled tasks" 
-  ON public.scheduled_tasks FOR INSERT 
-  WITH CHECK (mentor_id = auth.uid() OR public.is_admin());
+  -- Mentors can view their own scheduled tasks; Admins can view all
+  DROP POLICY IF EXISTS "Mentors can view own scheduled tasks" ON public.scheduled_tasks;
+  CREATE POLICY "Mentors can view own scheduled tasks" 
+    ON public.scheduled_tasks FOR SELECT 
+    USING (mentor_id = auth.uid() OR public.is_admin());
 
--- Mentors can update or cancel their own scheduled tasks
-CREATE POLICY "Mentors can update own scheduled tasks" 
-  ON public.scheduled_tasks FOR UPDATE 
-  USING (mentor_id = auth.uid() OR public.is_admin());
+  -- Mentors can create scheduled tasks for their cohort
+  DROP POLICY IF EXISTS "Mentors can insert own scheduled tasks" ON public.scheduled_tasks;
+  CREATE POLICY "Mentors can insert own scheduled tasks" 
+    ON public.scheduled_tasks FOR INSERT 
+    WITH CHECK (mentor_id = auth.uid() OR public.is_admin());
 
--- Mentors can delete their own scheduled tasks
-CREATE POLICY "Mentors can delete own scheduled tasks" 
-  ON public.scheduled_tasks FOR DELETE 
-  USING (mentor_id = auth.uid() OR public.is_admin());
+  -- Mentors can update or cancel their own scheduled tasks
+  DROP POLICY IF EXISTS "Mentors can update own scheduled tasks" ON public.scheduled_tasks;
+  CREATE POLICY "Mentors can update own scheduled tasks" 
+    ON public.scheduled_tasks FOR UPDATE 
+    USING (mentor_id = auth.uid() OR public.is_admin());
 
+  -- Mentors can delete their own scheduled tasks
+  DROP POLICY IF EXISTS "Mentors can delete own scheduled tasks" ON public.scheduled_tasks;
+  CREATE POLICY "Mentors can delete own scheduled tasks" 
+    ON public.scheduled_tasks FOR DELETE 
+    USING (mentor_id = auth.uid() OR public.is_admin());
+END $$;

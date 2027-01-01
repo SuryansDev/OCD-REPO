@@ -6,6 +6,16 @@ import { isAtCoderOn } from './judge';
 
 const PLACEHOLDER_STRINGS = new Set(['', '--', 'null', 'none', 'n/a', '-', 'nil', 'undefined', 'not set']);
 
+/** What comes right after the address of the judge where no handle is. */
+const NOT_A_HANDLE = new Set([
+  'profile', 'contest', 'contests', 'gym', 'gyms', 'problemset', 'problemsets', 'problem', 'problems', 'problem-list', 'submissions', 'group', 'groups',
+  'ratings', 'blog', 'edu', 'api', 'calendar', 'help', 'register', 'enter', 'settings', 'top', 'catalog',
+  'u', 'explore', 'discuss', 'study-plan', 'studyplan', 'accounts', 'assessment', 'interview', 'store', 'quest',
+]);
+
+/** Whether somebody gave a link in which there is no handle. `cleaned`: what one of the functions below made of it. */
+export const isWrongLink = (raw: string | null | undefined, cleaned: string): boolean => !cleaned && /\.(com|jp)/i.test(raw || '');
+
 /**
  * Clean and extract a Codeforces username from raw inputs
  * (handles full URLs, trailing slashes, query params, @ handles, and placeholders)
@@ -16,14 +26,13 @@ export function cleanCodeforcesHandle(raw?: string | null): string {
   if (PLACEHOLDER_STRINGS.has(s.toLowerCase())) return '';
 
   // Extract from URL if student pasted a full profile link
-  if (s.toLowerCase().includes('codeforces.com/')) {
-    const match = s.match(/codeforces\.com\/profile\/([a-zA-Z0-9_\-\.]+)/i);
+  if (s.toLowerCase().includes('codeforces.com')) {
+    const match = s.match(/codeforces\.com\/(?:profile|submissions)\/([a-zA-Z0-9_\-\.]+)/i);
     if (match) return match[1];
     // Fallback if URL is codeforces.com/tourist
     const altMatch = s.match(/codeforces\.com\/([a-zA-Z0-9_\-\.]+)/i);
-    if (altMatch && !['profile', 'contest', 'gym', 'problemset'].includes(altMatch[1].toLowerCase())) {
-      return altMatch[1];
-    }
+    // A link to something else is not a handle
+    return altMatch && !NOT_A_HANDLE.has(altMatch[1].toLowerCase()) ? altMatch[1] : '';
   }
 
   // Strip leading @, slashes, or trailing punctuation
@@ -42,9 +51,11 @@ export function cleanLeetCodeHandle(raw?: string | null): string {
   if (PLACEHOLDER_STRINGS.has(s.toLowerCase())) return '';
 
   // Extract from URL (handles leetcode.com/u/user or leetcode.com/user, including common typos)
-  if (s.toLowerCase().includes('leetcode.com/') || s.toLowerCase().includes('leetcpde.com/')) {
-    const match = s.match(/(?:leetcode|leetcpde)\.com\/(?:u\/)?([a-zA-Z0-9_\-\.]+)/i);
-    if (match) return match[1];
+  if (s.toLowerCase().includes('leetcode.com') || s.toLowerCase().includes('leetcpde.com')) {
+    const profile = s.match(/(?:leetcode|leetcpde)\.com\/u\/([a-zA-Z0-9_\-\.]+)/i);
+    if (profile) return profile[1];
+    const match = s.match(/(?:leetcode|leetcpde)\.com\/([a-zA-Z0-9_\-\.]+)/i);
+    return match && !NOT_A_HANDLE.has(match[1].toLowerCase()) ? match[1] : '';
   }
 
   // Strip leading @, slashes, or trailing punctuation
@@ -64,6 +75,7 @@ export function cleanAtCoderHandle(raw?: string | null): string {
 
   const match = s.match(/atcoder\.jp\/users\/([a-zA-Z0-9_\-]+)/i);
   if (match) return match[1];
+  if (s.toLowerCase().includes('atcoder.jp')) return '';
 
   // Strip leading @, slashes, or trailing punctuation
   s = s.replace(/^[@\/\\]+/, '').replace(/[\/\\]+$/, '');

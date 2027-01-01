@@ -3,7 +3,7 @@
 import { memo, useId, type CSSProperties } from 'react';
 import { buildSmoothSvgPath, type RatingPoint } from '@/lib/profileAnalytics';
 import styles from './rating.module.css';
-import { SERIES, tierBands, tierColor, type Scale, type SeriesKey } from './scale';
+import { SERIES, realDelta, tierColor, tierStops, type Scale, type SeriesKey } from './scale';
 
 interface SeriesLayerProps {
   series: SeriesKey;
@@ -36,14 +36,8 @@ export default memo(function SeriesLayer({ series, points, scale, strip, barWidt
   const coords = points.map((p) => ({ x: scale.x(p.timestampMs), y: scale.y(p.newRating) }));
   const { line, area } = buildSmoothSvgPath(coords, scale.height);
 
-  // Hard stops at each tier start, softened over a few pixels
   const stops = byTier
-    ? tierBands(scale, SERIES[series].tiers)
-        .reverse()
-        .flatMap((band) => [
-          { offset: Math.min(1, (band.top + 3) / scale.height), color: band.color },
-          { offset: Math.max(0, (band.top + band.height - 3) / scale.height), color: band.color },
-        ])
+    ? tierStops(scale, SERIES[series].tiers)
     : [0, 1].map((offset) => ({ offset, color: `var(--series-${series})` }));
 
   return (
@@ -94,9 +88,10 @@ export default memo(function SeriesLayer({ series, points, scale, strip, barWidt
         aria-hidden="true"
       >
         {points.map((point, i) => {
-          if (!point.delta || !maxDelta) return null;
-          const height = barHeight(point.delta, maxDelta, strip.height);
-          const up = point.delta > 0;
+          const delta = realDelta(point);
+          if (!delta || !maxDelta) return null;
+          const height = barHeight(delta, maxDelta, strip.height);
+          const up = delta > 0;
           return (
             <rect
               key={point.id}

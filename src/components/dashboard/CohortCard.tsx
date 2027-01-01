@@ -126,7 +126,7 @@ export default function CohortCard({ mentees, menteeStats, requestCount, accepti
                     e.stopPropagation();
                     onRemove(m.id, m.full_name);
                   }}
-                  className="p-1.5 rounded-lg text-surface-300 dark:text-surface-600 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 transition-all opacity-0 group-hover:opacity-100"
+                  className="p-1.5 rounded-lg text-surface-300 dark:text-surface-600 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 transition-all opacity-0 [@media(hover:none)]:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
                   title={`Remove ${m.full_name} from cohort`}
                 >
                   <X className="w-4 h-4" />

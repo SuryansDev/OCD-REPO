@@ -8,14 +8,19 @@ export const DEFAULT_HEADERS = {
 };
 
 // ─── Fetch helper with strict socket timeout ────────────────
+/** The answer has to start within the timeout, and its text gets the same time again. */
 export async function fetchWithTimeout(url: string, init: RequestInit = {}, timeoutMs = 8000): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await fetch(url, {
+    const res = await fetch(url, {
       ...init,
       signal: controller.signal,
     });
+    // Stays set, because nobody says when the text was read. After that it does nothing
+    const bodyTimer: any = setTimeout(() => controller.abort(), timeoutMs);
+    bodyTimer?.unref?.();
+    return res;
   } finally {
     clearTimeout(timer);
   }

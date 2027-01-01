@@ -10,6 +10,7 @@ import {
   firstClear,
   makeScale,
   ratingTicks,
+  realDelta,
   seriesOf,
   signed,
   tierBands,
@@ -78,7 +79,7 @@ export default function RatingPlot({ history, visible, shown, rounds, picked, on
   const main = shown[0];
 
   // A first contest has no change to show, so on its own it gets no strip
-  const maxDelta = Math.max(0, ...rounds.map((p) => Math.abs(p.delta ?? 0)));
+  const maxDelta = Math.max(0, ...rounds.map((p) => Math.abs(realDelta(p) ?? 0)));
   const stripHeight = maxDelta > 0 ? (wide ? 40 : 32) : 0;
   const plotHeight = Math.max(120, height - TIME_AXIS - (stripHeight && stripHeight + STRIP_GAP));
   const stripTop = plotHeight + STRIP_GAP;
@@ -187,6 +188,7 @@ export default function RatingPlot({ history, visible, shown, rounds, picked, on
 
   const inspected = picked === null ? null : rounds[picked];
   const spot = inspected && at(inspected);
+  const change = inspected && realDelta(inspected);
   // When comparing, where the other platform stood at that moment
   const other =
     inspected && comparing
@@ -431,16 +433,16 @@ export default function RatingPlot({ history, visible, shown, rounds, picked, on
                 }}
               />
             )}
-            {inspected && spot && !!inspected.delta && (
+            {inspected && spot && !!change && (
               <span
                 className={`absolute rounded-[1.5px] pointer-events-none ${styles.marks}`}
                 style={{
                   left: spot.x - barWidth / 2 - 1,
                   width: barWidth + 2,
-                  height: barHeight(inspected.delta, maxDelta, stripHeight),
-                  [inspected.delta > 0 ? 'bottom' : 'top']:
-                    (inspected.delta > 0 ? 0 : stripTop) + stripHeight / 2 + 0.5,
-                  backgroundColor: byTier ? `var(--delta-${inspected.delta > 0 ? 'up' : 'down'})` : colorOf(inspected),
+                  height: barHeight(change, maxDelta, stripHeight),
+                  [change > 0 ? 'bottom' : 'top']:
+                    (change > 0 ? 0 : stripTop) + stripHeight / 2 + 0.5,
+                  backgroundColor: byTier ? `var(--delta-${change > 0 ? 'up' : 'down'})` : colorOf(inspected),
                 }}
               />
             )}

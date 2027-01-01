@@ -16,7 +16,7 @@ async function copySample(event: React.MouseEvent<HTMLDivElement>) {
   const next = heading?.nextElementSibling;
   const pre = next?.matches('pre') ? next : next?.querySelector('pre');
   if (!button || !pre) return;
-  const copied = await navigator.clipboard.writeText(sampleText(pre)).then(() => true, () => false);
+  const copied = await navigator.clipboard?.writeText(sampleText(pre)).then(() => true, () => false);
   button.textContent = copied ? 'Copied' : 'Not copied';
   setTimeout(() => (button.textContent = 'Copy'), COPIED_MS);
 }

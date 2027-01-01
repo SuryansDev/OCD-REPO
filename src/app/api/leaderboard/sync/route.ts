@@ -8,15 +8,18 @@ import {
   rollOutDueTasks,
   syncSingleUserStats,
   triggerDailySyncIfFirstVisitToday,
+  withoutPeople,
 } from '@/lib/syncEngine';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { getTodayIST, stepDateString } from '@/lib/dateUtils';
+import { DEFAULT_HEADERS, fetchWithTimeout, scheduleCFCall } from '@/lib/platformFetch';
 import { fetchAllRows } from '@/lib/fetchAllRows';
 import { getViewer, isCronRequest } from '@/lib/server/viewer';
 import { compareWeekly, computeWeeklyScores, getWeekStart, istMidnight } from '@/lib/weekly';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
+export const maxDuration = 60;
 
 // ─── POST /api/leaderboard/sync ─────────────────────────────
 export async function POST(request: NextRequest) {
@@ -55,32 +58,34 @@ export async function POST(request: NextRequest) {
   }
 
   if (targetUserId) {
-    const singleResult = await syncSingleUserStats(supabaseClient, targetUserId);
+    const singleResult = await syncSingleUserStats(supabaseClient, targetUserId, Date.now() + 48_000);
     return NextResponse.json(singleResult);
   }
 
   const result = await executeDailySync({
     supabaseClient,
     source,
-    maxExecutionMs: 180_000,
+    // Below maxDuration. Who is left comes first the next time
+    maxExecutionMs: 48_000,
     force: true,
   });
 
-  return NextResponse.json(result);
+  return NextResponse.json(source === 'cron' ? withoutPeople(result) : result);
 }
 
 // ─── Cache for latest platform contests ──────────────────────
 let cachedLatestContests: any = null;
 let cachedLatestContestsAt = 0;
+let latestContestsRequest: Promise<any> | null = null;
 
 // ─── LeetCode: fetch platform's latest finished contest ──────
 async function fetchLatestLCContest() {
   try {
-    const res = await fetch('https://leetcode.com/graphql', {
+    const res = await fetchWithTimeout('https://leetcode.com/graphql', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        ...DEFAULT_HEADERS,
         'Referer': 'https://leetcode.com',
       },
       body: JSON.stringify({
@@ -102,7 +107,9 @@ async function fetchLatestLCContest() {
     const contests = data?.data?.allContests;
     if (!Array.isArray(contests) || contests.length === 0) return null;
     const now = Math.floor(Date.now() / 1000);
-    const finished = contests.filter((c: any) => (c.startTime + c.duration) <= now);
+    const finished = contests
+      .filter((c: any) => (c.startTime + c.duration) <= now)
+      .sort((a: any, b: any) => b.startTime - a.startTime);
     if (finished.length === 0) return null;
     return {
       title: finished[0].title,
@@ -118,7 +125,9 @@ async function fetchLatestLCContest() {
 // ─── Codeforces: fetch platform's latest finished contest ───
 async function fetchLatestCFContest() {
   try {
-    const res = await fetch('https://codeforces.com/api/contest.list?gym=false', { next: { revalidate: 300 } });
+    const res = await scheduleCFCall(() =>
+      fetchWithTimeout('https://codeforces.com/api/contest.list?gym=false', { headers: DEFAULT_HEADERS, next: { revalidate: 300 } })
+    );
     if (!res.ok) return null;
     const data = await res.json().catch(() => null);
     if (data?.status !== 'OK' || !Array.isArray(data?.result)) return null;
@@ -144,7 +153,13 @@ async function fetchLatestCFContest() {
   }
 }
 
-async function getLatestContests() {
+/** Everybody who opens the leaderboard meanwhile waits for the same answer. */
+function getLatestContests(): Promise<any> {
+  latestContestsRequest ??= readLatestContests().finally(() => (latestContestsRequest = null));
+  return latestContestsRequest;
+}
+
+async function readLatestContests() {
   const now = Date.now();
   // 15-minute in-memory cache for contest info (contests happen weekly)
   if (cachedLatestContests && (now - cachedLatestContestsAt < 15 * 60 * 1000)) {
@@ -203,16 +218,25 @@ export async function GET(request: NextRequest) {
   }
 
   // 2. Fetch all non-admin users and existing stats (paginated)
-  const { data: allUsers, error: usersError } = await adminClient
-    .from('users')
-    .select('id, full_name, email, year, branch, roll_number, cf_handle, lc_handle, role, approval_status, created_at')
-    .neq('role', 'admin');
-
-  if (usersError) {
-    return NextResponse.json({ error: usersError.message }, { status: 500 });
+  let allUsers: any[];
+  let statsList: any[];
+  try {
+    [allUsers, statsList] = await Promise.all([
+      fetchAllRows((from, to) =>
+        adminClient
+          .from('users')
+          .select('id, full_name, email, year, branch, roll_number, cf_handle, lc_handle, role, approval_status, created_at')
+          .neq('role', 'admin')
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
+      fetchAllUserStats(adminClient),
+    ]);
+  } catch (err) {
+    // Not a board where everybody has 0
+    console.error('[Leaderboard API] Could not read the users or their stats:', err);
+    return NextResponse.json({ error: 'Could not load the leaderboard. Please try again.' }, { status: 500 });
   }
-
-  let statsList = await fetchAllUserStats(adminClient);
 
   // 3. End the streaks that ran out since the last visit
   try {
@@ -229,9 +253,9 @@ export async function GET(request: NextRequest) {
   }
 
   // Filter: Put everyone in leaderboard except the admins (already filtered above)
-  // and the people who have not filled their profiles (must have valid roll_number and year).
-  const eligibleUsers = (allUsers || []).filter((u: any) => {
-    if (u.role === 'admin' || u.approval_status === 'rejected') return false;
+  // and the people who were not let in or have not filled their profiles (must have valid roll_number and year).
+  const eligibleUsers = allUsers.filter((u: any) => {
+    if (u.role === 'admin' || u.approval_status !== 'approved') return false;
     const hasRoll = Boolean(u.roll_number && String(u.roll_number).trim() !== '');
     const hasYear = Boolean(u.year && String(u.year).trim() !== '');
     return hasRoll && hasYear;
@@ -293,7 +317,9 @@ export async function GET(request: NextRequest) {
     .filter((s: any) => {
       const lcClean = cleanLeetCodeHandle(s.user?.lc_handle);
       const cfClean = cleanCodeforcesHandle(s.user?.cf_handle);
-      return !lcClean || !cfClean || (s.lc_status && s.lc_status !== 'ok') || (s.cf_status && s.cf_status !== 'ok');
+      // 'unknown' was not checked yet, which is nobody's mistake
+      const isBroken = (status?: string | null) => Boolean(status && status !== 'ok' && status !== 'unknown');
+      return !lcClean || !cfClean || isBroken(s.lc_status) || isBroken(s.cf_status);
     })
     .map((s: any) => {
       const lcClean = cleanLeetCodeHandle(s.user?.lc_handle);

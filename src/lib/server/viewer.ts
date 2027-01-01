@@ -1,3 +1,5 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { cookies } from 'next/headers';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 import { createAdminSupabaseClient } from '../supabase/admin';
@@ -14,8 +16,10 @@ export function createRouteClient(request: NextRequest) {
         setAll(cookiesToSet) {
           try {
             cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
+            // Sent along with whatever the route answers. The middleware does not run for /api
+            cookiesToSet.forEach(({ name, value, options }) => cookies().set(name, value, options));
           } catch {
-            // Refreshed cookies are written by the middleware instead.
+            // Not inside a request. The next one refreshes the session again.
           }
         },
       },
@@ -54,18 +58,17 @@ export async function getViewer(request: NextRequest): Promise<{ viewer: Viewer 
   return { viewer: { profile, isAdmin, isCommonMentor: profile.role === 'common_mentor', admin } };
 }
 
-/** True for scheduled jobs that present CRON_SECRET. */
+/** True for scheduled jobs that present CRON_SECRET in a header. Addresses end up in logs, so it is not read from there. */
 export function isCronRequest(request: NextRequest): boolean {
   const secret = process.env.CRON_SECRET;
   if (!secret) return false;
-  const params = new URL(request.url).searchParams;
-  return (
-    request.headers.get('authorization') === `Bearer ${secret}` ||
-    [
-      request.headers.get('x-cron-secret'),
-      request.headers.get('x-cron-key'),
-      params.get('cron_secret'),
-      params.get('key'),
-    ].includes(secret)
-  );
+  const { headers } = request;
+  const bearer = headers.get('authorization')?.match(/^Bearer (.*)$/)?.[1];
+  return [bearer, headers.get('x-cron-secret'), headers.get('x-cron-key')].some((given) => Boolean(given) && isSame(given!, secret));
+}
+
+/** Takes as long for a wrong secret as for the right one. The hashes have the same length, whatever was sent. */
+function isSame(a: string, b: string): boolean {
+  const hash = (text: string) => createHash('sha256').update(text).digest();
+  return timingSafeEqual(hash(a), hash(b));
 }

@@ -1,6 +1,6 @@
 import type { Platform, PlatformSyncStatus, Task, UserProfile, UserStats } from './types';
 import { getDateOffsetIST, stepDateString, toISTDateString } from './dateUtils';
-import { formatCsesTaskTitle, getCsesTaskUrl } from './cses';
+import { formatCsesTaskTitle } from './cses';
 import { computeStreak, type KeptBy } from './streaks';
 import { formatAtCoderTitle, getTaskLink } from './taskParser';
 
@@ -167,6 +167,8 @@ export interface MentorshipMemberSummary {
   full_name: string;
   year: string | null;
   branch: string | null;
+  /** False for admins and deactivated people: members cannot open their profile. */
+  has_profile: boolean;
 }
 
 export interface MentorshipSummary {
@@ -210,20 +212,7 @@ const MONTH_SHORT_NAMES = [
  * Formats a problem link matching dashboard conventions without pulling React/client code.
  */
 export function getProfileTaskLink(task: { platform: string; problem_slug_or_id: string }): string {
-  const cleanId = (task.problem_slug_or_id || '').replace(/::year:.*$/, '');
-  if (task.platform === 'LeetCode') {
-    return `https://leetcode.com/problems/${cleanId}`;
-  }
-  if (task.platform === 'Codeforces' || task.platform === 'AtCoder') {
-    return getTaskLink(task);
-  }
-  if (task.platform === 'YouTube') {
-    return `https://www.youtube.com/watch?v=${cleanId}`;
-  }
-  if (task.platform === 'CSES') {
-    return getCsesTaskUrl(cleanId);
-  }
-  return '#';
+  return getTaskLink(task);
 }
 
 /**
@@ -669,7 +658,7 @@ export function computeUserLeaderboardRanks(
   targetUserId: string
 ): ProfileStandingRanks | null {
   const eligibleUsers = allUsers.filter((u) => {
-    if (u.role === 'admin' || u.approval_status === 'rejected') return false;
+    if (u.role === 'admin' || u.approval_status !== 'approved') return false;
     const hasRoll = Boolean(u.roll_number && String(u.roll_number).trim() !== '');
     const hasYear = Boolean(u.year && String(u.year).trim() !== '');
     return hasRoll && hasYear;

@@ -51,9 +51,11 @@ For a new project, run these files from `supabase/` in the Supabase SQL editor, 
 11. `add_atcoder_and_submissions.sql`
 12. `security_hardening.sql`
 
-Then edit the email and password in `create_admin.sql` and run it to create the first admin. Don't commit the edited file.
+Then put the email and a password of at least 12 characters into `create_admin.sql` in the SQL editor and run it to create the first admin. It refuses to run with the placeholders. Never put them into the file in the repository.
 
-**Always run `security_hardening.sql` last**, and again after any other file that touches policies. The older `fix_*` and `migration_*` files loosen rules that it tightens. Deploy the app with `SUPABASE_SERVICE_ROLE_KEY` set before you run it.
+**Always run `security_hardening.sql` last**, and again after an update that changes it. Older files with looser rules notice that it has been run and leave its rules alone: some stop with a message, the others skip that part. Deploy the app with `SUPABASE_SERVICE_ROLE_KEY` set before you run it.
+
+`check_security.sql` only reads. It shows whether the database is in the safe state: every row has to say OK, and the last one lists who has extra rights.
 
 For an existing project, run only the files it doesn't have yet, then `security_hardening.sql`. `add_atcoder_and_submissions.sql` touches no policies, so it doesn't need `security_hardening.sql` again, and it is safe to run twice. Until it has been run, Codeforces solves still complete their tasks.
 
@@ -66,7 +68,7 @@ AtCoder is built but not offered: nothing outside the contest calendar mentions 
 | `/api/cron/sync` | 4:00 AM IST | 4:15 AM IST | Hands out due questions, verifies solves, updates streaks and ratings |
 | `/api/cron/reminders` | 8:00 PM IST | 8:45 PM IST | Emails students whose streak is at risk, in the years switched on |
 
-The backups need a `CRON_SECRET` repository secret, and `DEPLOYED_APP_URL` if the address differs from the default in `.github/workflows/`. Due questions are also handed out when anyone opens the dashboard, so a missed job delays nothing for long.
+The routes take the secret only from a header: `Authorization: Bearer …`, `x-cron-secret` or `x-cron-key`. The backups need a `CRON_SECRET` repository secret, and `DEPLOYED_APP_URL` if the address differs from the default in `.github/workflows/`. Due questions are also handed out when anyone opens the dashboard, so a missed job delays nothing for long.
 
 ## Submission route
 

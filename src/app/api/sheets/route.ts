@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { CP31_SHEET_LENGTH, isCp31Rating, parseSheetLink, sheetAudiencesClash } from '@/lib/cp31';
-import { getDateOffsetIST, getTodayIST } from '@/lib/dateUtils';
+import { getDateOffsetIST, getTodayIST, stepDateString } from '@/lib/dateUtils';
 import { getViewer, type Viewer } from '@/lib/server/viewer';
 import { isMissingTable, rollOutSheets } from '@/lib/sheets';
 import type { SheetSchedule } from '@/lib/types';
@@ -53,7 +53,7 @@ export async function POST(request: NextRequest) {
   if ('denied' in access) return access.denied;
   if (!isStaff(access.viewer)) return fail(STAFF_ONLY, 403);
   const { profile, admin } = access.viewer;
-  const body = await request.json().catch(() => ({}));
+  const body = (await request.json().catch(() => null)) || {};
 
   const picked: number[] = Array.isArray(body.ratings) ? body.ratings.map(Number) : [];
   const ratings = Array.from(new Set(picked.length ? picked : parseSheetLink(String(body.link || ''))?.ratings || []));
@@ -62,7 +62,7 @@ export async function POST(request: NextRequest) {
 
   const today = getTodayIST();
   const startDate = body.start_date ? String(body.start_date) : today;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || startDate < today || startDate > getDateOffsetIST(30)) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || startDate < today || startDate > getDateOffsetIST(30) || stepDateString(startDate, 0) !== startDate) {
     return fail('The start date must be between today and 30 days from now.', 400);
   }
 
@@ -126,9 +126,10 @@ export async function PATCH(request: NextRequest) {
   if ('denied' in access) return access.denied;
   if (!isStaff(access.viewer)) return fail(STAFF_ONLY, 403);
   const { admin } = access.viewer;
-  const body = await request.json().catch(() => ({}));
+  const body = (await request.json().catch(() => null)) || {};
 
-  const status = ({ pause: 'paused', resume: 'active', cancel: 'cancelled' } as Record<string, string>)[body.action];
+  const actions: Record<string, string> = { pause: 'paused', resume: 'active', cancel: 'cancelled' };
+  const status = Object.hasOwn(actions, body.action) ? actions[body.action] : undefined;
   const id = Number(body.id);
   if (!status || !Number.isInteger(id)) return fail('id and a valid action are required', 400);
 

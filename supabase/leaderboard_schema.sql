@@ -43,6 +43,14 @@ CREATE TABLE IF NOT EXISTS public.user_stats (
 
 -- RLS
 ALTER TABLE public.user_stats ENABLE ROW LEVEL SECURITY;
-CREATE POLICY "Anyone can view stats" ON public.user_stats FOR SELECT USING (true);
-CREATE POLICY "System can upsert stats" ON public.user_stats FOR INSERT WITH CHECK (true);
-CREATE POLICY "System can update stats" ON public.user_stats FOR UPDATE USING (true);
+-- security_hardening.sql has stricter rules. Where it has been run, they stay as they are.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'protect_user_columns') THEN
+    RAISE NOTICE 'The access rules were left as they are: security_hardening.sql has stricter ones.';
+    RETURN;
+  END IF;
+
+  DROP POLICY IF EXISTS "Anyone can view stats" ON public.user_stats;
+  CREATE POLICY "Anyone can view stats" ON public.user_stats FOR SELECT USING (true);
+END $$;

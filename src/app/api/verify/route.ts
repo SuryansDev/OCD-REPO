@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getViewer } from '@/lib/server/viewer';
-import { recalculateUserStreak } from '@/lib/syncEngine';
+import { recalculateStreakSafely } from '@/lib/syncEngine';
 import { describeVerification, verifyUserTasks } from '@/lib/verification';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
+export const maxDuration = 60;
 
 // POST /api/verify — check my pending tasks against Codeforces, LeetCode and AtCoder
 export async function POST(request: NextRequest) {
@@ -18,7 +19,7 @@ export async function POST(request: NextRequest) {
     let streak = null;
     let hasSelfCheckTasks = false;
     if (completed.length > 0) {
-      streak = await recalculateUserStreak(admin, profile.id);
+      streak = await recalculateStreakSafely(admin, profile.id);
     } else if (checks.length === 0) {
       const { count } = await admin
         .from('tasks')

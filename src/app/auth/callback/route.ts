@@ -47,20 +47,24 @@ export async function GET(request: NextRequest) {
     );
     // Remove session cookies
     res.cookies.getAll().forEach((cookie) => deniedResponse.cookies.delete(cookie.name));
+    deniedResponse.cookies.set(NEXT_COOKIE, '', { path: '/auth/callback', maxAge: 0 });
     return deniedResponse;
   }
 
   // 2. Check profile state
-  const { data: profile } = await supabase
+  const { data: profile, error: profileError } = await supabase
     .from('users')
     .select('role, approval_status, roll_number, year')
     .eq('id', data.user.id)
-    .single();
+    .maybeSingle();
 
   const next = readNextPath(request.cookies.get(NEXT_COOKIE)?.value);
   let targetPath = next ?? '/dashboard';
 
-  if (profile?.role === 'admin') {
+  if (profileError) {
+    // Not a new student: the middleware looks again on the next page
+    console.error('[Auth] Could not read the profile:', profileError.message);
+  } else if (profile?.role === 'admin') {
     targetPath = next ?? '/admin';
   } else if (!profile || !profile.roll_number || !profile.year) {
     targetPath = '/onboarding';

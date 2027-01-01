@@ -4,6 +4,14 @@
 -- Run this in your Supabase SQL Editor if mentors are unable
 -- to view questions assigned to their mentees by the Common Mentor.
 
+-- security_hardening.sql has stricter rules. Without this check, this older file would undo them.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'protect_user_columns') THEN
+    RAISE EXCEPTION 'Nothing was changed. This database has security_hardening.sql, and this older file would undo a part of it. You do not need it.';
+  END IF;
+END $$;
+
 DROP POLICY IF EXISTS "Mentors can view assigned tasks" ON public.tasks;
 
 CREATE POLICY "Mentors can view assigned tasks" ON public.tasks FOR SELECT USING (

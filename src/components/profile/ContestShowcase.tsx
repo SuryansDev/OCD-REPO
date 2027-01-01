@@ -18,7 +18,7 @@ import ContestLog from './contests/ContestLog';
 import { deltaColor, rankText, solvedText } from './contests/format';
 import LatestContestCard from './contests/LatestContestCard';
 import styles from './contests/contests.module.css';
-import { SERIES, signed, tierColor } from './rating/scale';
+import { SERIES, realDelta, signed, tierColor, withoutPlacement } from './rating/scale';
 import PanelHeader from './ui/PanelHeader';
 import Stat from './ui/Stat';
 
@@ -60,10 +60,10 @@ export default function ContestShowcase({ codeforces, leetcode }: ContestShowcas
   );
 
   const summary = useMemo(() => {
-    const cf = computeRatingSeriesStats(codeforces.ratingHistory);
+    const cf = computeRatingSeriesStats(withoutPlacement(codeforces.ratingHistory));
     const lc = computeRatingSeriesStats(leetcode.ratingHistory);
-    const deltas = allContests.filter((c) => c.delta !== null);
-    const positive = deltas.filter((c) => (c.delta ?? 0) >= 0).length;
+    const deltas = allContests.map(realDelta).filter((delta) => delta !== null);
+    const positive = deltas.filter((delta) => delta >= 0).length;
     const topGain = [
       { platform: 'CF', delta: cf.bestGain, contest: cf.bestGainContestName },
       { platform: 'LC', delta: lc.bestGain, contest: lc.bestGainContestName },

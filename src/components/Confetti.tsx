@@ -2,9 +2,12 @@
 
 import { useEffect, useState } from 'react';
 
+/** The last piece starts after 2 seconds and falls for up to 4. */
+export const CONFETTI_MS = 6000;
+
 export default function ConfettiCelebration() {
   const [pieces, setPieces] = useState<
-    { id: number; left: number; color: string; delay: number; size: number }[]
+    { id: number; left: number; color: string; delay: number; size: number; seconds: number; round: boolean }[]
   >([]);
 
   useEffect(() => {
@@ -19,10 +22,12 @@ export default function ConfettiCelebration() {
       color: colors[Math.floor(Math.random() * colors.length)],
       delay: Math.random() * 2,
       size: Math.random() * 8 + 4,
+      seconds: 2 + Math.random() * 2,
+      round: Math.random() > 0.5,
     }));
     setPieces(newPieces);
 
-    const timeout = setTimeout(() => setPieces([]), 4000);
+    const timeout = setTimeout(() => setPieces([]), CONFETTI_MS);
     return () => clearTimeout(timeout);
   }, []);
 
@@ -37,9 +42,9 @@ export default function ConfettiCelebration() {
             width: `${p.size}px`,
             height: `${p.size}px`,
             backgroundColor: p.color,
-            borderRadius: Math.random() > 0.5 ? '50%' : '2px',
+            borderRadius: p.round ? '50%' : '2px',
             animationDelay: `${p.delay}s`,
-            animationDuration: `${2 + Math.random() * 2}s`,
+            animationDuration: `${p.seconds}s`,
           }}
         />
       ))}

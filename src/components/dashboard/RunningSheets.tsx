@@ -116,18 +116,18 @@ export default function RunningSheets({ sheets, ...row }: {
   sheets: SheetSchedule[];
   todayIST: string;
   viewerId?: string;
-  busySheetId: number | null;
+  busySheetIds: ReadonlySet<number>;
   onChange: (sheet: SheetSchedule, action: 'pause' | 'resume' | 'cancel') => void;
 }) {
   if (sheets.length === 0) return null;
-  const { busySheetId, ...rest } = row;
+  const { busySheetIds, ...rest } = row;
 
   return (
     <div className="mt-6 pt-5 border-t border-brand-200 dark:border-brand-900/60">
       <h4 className="text-sm font-bold text-surface-900 dark:text-surface-100 mb-3">CP-31 sheets, one question a day from each</h4>
       <ul className="space-y-3">
         {sheets.map((sheet) => (
-          <SheetRow key={sheet.id} sheet={sheet} busy={busySheetId === sheet.id} {...rest} />
+          <SheetRow key={sheet.id} sheet={sheet} busy={busySheetIds.has(sheet.id)} {...rest} />
         ))}
       </ul>
     </div>

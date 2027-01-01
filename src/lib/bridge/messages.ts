@@ -59,8 +59,8 @@ export interface Received {
 
 /** Reads one message of the extension. Null for anything else, or when its shape is wrong. */
 export function readExtensionMessage(data: unknown): Received | null {
-  if (!isObject(data) || data.source !== FROM_EXTENSION || typeof data.v !== 'number') return null;
-  const { v } = data;
+  if (!isObject(data) || data.source !== FROM_EXTENSION || !Number.isFinite(data.v)) return null;
+  const v = data.v as number;
   switch (data.type) {
     case 'ready':
       return typeof data.version === 'string' ? { v, message: { type: 'ready', version: data.version } } : null;

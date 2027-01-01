@@ -17,7 +17,7 @@ import {
 } from './judgeSubmissions';
 import { isMissingTable } from './sheets';
 import { judgeSolveIndex } from './solves';
-import { recalculateUserStreak } from './syncEngine';
+import { recalculateStreakSafely } from './syncEngine';
 import type { UserProfile } from './types';
 import { completeSolvedTasks } from './verification';
 
@@ -40,6 +40,8 @@ export interface SubmissionResult {
   verdict: string;
   /** Tasks this submission completed just now. */
   completed: number;
+  /** When it was sent, as the judge says. Only for confirmed ones. */
+  submitted_at?: string;
   streak: { current_streak: number; max_streak: number } | null;
   message: string;
 }
@@ -85,17 +87,19 @@ const notFound = (platform: string, handle: string) =>
 async function finish(
   supabase: any,
   userId: string,
-  { platform, problemId, verdict }: Pick<JudgeSubmission, 'platform' | 'problemId' | 'verdict'>,
+  { platform, problemId, verdict, at }: Pick<JudgeSubmission, 'platform' | 'problemId' | 'verdict' | 'at'>,
   known: JudgeSubmission[]
 ): Promise<SubmissionResult> {
-  if (verdict !== 'AC') return answer('confirmed', verdict, `${platform} says ${verdict}. It is recorded.`);
+  const submitted_at = new Date(at * 1000).toISOString();
+  if (verdict !== 'AC') return { ...answer('confirmed', verdict, `${platform} says ${verdict}. It is recorded.`), submitted_at };
 
   const solves = judgeSolveIndex(known.filter((sub) => isSameJudgeProblem(platform, sub.problemId, problemId)));
   const { length: completed } = await completeSolvedTasks(supabase, userId, { [platform]: solves });
-  const streak = completed > 0 ? await recalculateUserStreak(supabase, userId).catch(() => null) : null;
+  const streak = completed > 0 ? await recalculateStreakSafely(supabase, userId) : null;
   return {
     status: 'confirmed',
     verdict,
+    submitted_at,
     completed,
     streak: streak && { current_streak: streak.current_streak, max_streak: streak.max_streak },
     message:

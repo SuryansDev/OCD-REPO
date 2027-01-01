@@ -58,18 +58,25 @@ export async function updateSession(request: NextRequest) {
     const next = request.nextUrl.pathname === '/login' ? readNextPath(request.nextUrl.searchParams.get('next')) : null;
 
     // Only check DB if we are hitting a page route that needs it
-    const isAppPage = request.nextUrl.pathname === '/login' ||
+    const isAppPage = request.nextUrl.pathname === '/' ||
+                      request.nextUrl.pathname === '/login' ||
                       request.nextUrl.pathname === '/signup' ||
                       request.nextUrl.pathname === '/pending' ||
                       request.nextUrl.pathname === '/onboarding' ||
                       isProtected;
 
     if (isAppPage) {
-      const { data: profile } = await supabase
+      const { data: profile, error } = await supabase
         .from('users')
         .select('role, approval_status, roll_number, year')
         .eq('id', user.id)
-        .single();
+        .maybeSingle();
+
+      // Nobody knows who this is right now. The pages load their data from routes that check again
+      if (error) {
+        console.error('[Middleware] Could not read the profile:', error.message);
+        return response;
+      }
 
       // Admin routing
       if (profile?.role === 'admin') {

@@ -8,6 +8,9 @@ export interface ParsedTaskLink {
   problemSlugOrId: string;
 }
 
+const YOUTUBE_ID = /^[\w-]{11}$/;
+const isHost = ({ hostname }: URL, domain: string) => hostname === domain || hostname.endsWith(`.${domain}`);
+
 export function parseTaskLink(link: string): ParsedTaskLink | null {
   if (!link || typeof link !== 'string') return null;
 
@@ -25,13 +28,13 @@ export function parseTaskLink(link: string): ParsedTaskLink | null {
   try {
     const normalizedLink = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
     const url = new URL(normalizedLink);
-    if (url.hostname.includes('codeforces.com')) {
+    if (isHost(url, 'codeforces.com')) {
       // Match contest / gym: /contest/1800/problem/A or /gym/104000/problem/B
-      const contestMatch = link.match(/(?:contest|gym)\/(\d+)\/problem\/([A-Za-z0-9]+)/i);
+      const contestMatch = url.pathname.match(/(?:contest|gym)\/(\d+)\/problem\/([A-Za-z0-9]+)/i);
       // Match problemset: /problemset/problem/1800/A
-      const problemsetMatch = link.match(/problemset\/problem\/(\d+)\/([A-Za-z0-9]+)/i);
+      const problemsetMatch = url.pathname.match(/problemset\/problem\/(\d+)\/([A-Za-z0-9]+)/i);
       // Fallback: /problem/1800/A
-      const fallbackMatch = link.match(/problem\/(\d+)\/([A-Za-z0-9]+)/i);
+      const fallbackMatch = url.pathname.match(/problem\/(\d+)\/([A-Za-z0-9]+)/i);
 
       const match = contestMatch || problemsetMatch || fallbackMatch;
       if (match) {
@@ -40,7 +43,7 @@ export function parseTaskLink(link: string): ParsedTaskLink | null {
           problemSlugOrId: `${match[1]}${match[2].toUpperCase()}`,
         };
       }
-    } else if (isAtCoderOn() && (url.hostname === 'atcoder.jp' || url.hostname.endsWith('.atcoder.jp'))) {
+    } else if (isAtCoderOn() && isHost(url, 'atcoder.jp')) {
       // Match /contests/abc300/tasks/abc300_a, also with /editorial or ?lang=en behind it
       const match = url.pathname.match(/^\/contests\/([^/]+)\/tasks\/([^/]+)/i);
       const problem = match && parseJudgeProblem('AtCoder', `${match[1]}/${match[2]}`);
@@ -50,45 +53,27 @@ export function parseTaskLink(link: string): ParsedTaskLink | null {
           problemSlugOrId: judgeProblemId(problem),
         };
       }
-    } else if (url.hostname.includes('leetcode.com')) {
+    } else if (isHost(url, 'leetcode.com')) {
       // Match clean problem slug (e.g. /problems/two-sum/ or /problems/two-sum?envType=...)
-      const match = link.match(/problems\/([a-zA-Z0-9\-]+)/);
+      const match = url.pathname.match(/problems\/([a-zA-Z0-9\-]+)/);
       if (match) {
         return {
           platform: 'LeetCode',
           problemSlugOrId: match[1].toLowerCase(),
         };
       }
-    } else if (url.hostname.includes('youtube.com') || url.hostname.includes('youtu.be')) {
-      let problemSlugOrId = '';
-      if (url.hostname.includes('youtu.be')) {
-        const id = url.pathname.replace(/^\/+/, '').split(/[\/\?#]/)[0];
-        if (id) problemSlugOrId = id;
-      } else if (url.pathname.includes('/shorts/')) {
-        const id = url.pathname.split('/shorts/')[1]?.split(/[\/\?#]/)[0];
-        if (id) problemSlugOrId = id;
-      } else if (url.pathname.includes('/embed/')) {
-        const id = url.pathname.split('/embed/')[1]?.split(/[\/\?#]/)[0];
-        if (id) problemSlugOrId = id;
-      } else if (url.pathname.includes('/live/')) {
-        const id = url.pathname.split('/live/')[1]?.split(/[\/\?#]/)[0];
-        if (id) problemSlugOrId = id;
-      } else {
-        const id = url.searchParams.get('v');
-        if (id) {
-          problemSlugOrId = id;
-        } else {
-          const parts = url.pathname.replace(/^\/+/, '').split(/[\/\?#]/);
-          if (parts.length > 0 && parts[0]) problemSlugOrId = parts[0];
-        }
-      }
-      if (problemSlugOrId) {
+    } else if (isHost(url, 'youtube.com') || isHost(url, 'youtu.be')) {
+      const id = isHost(url, 'youtu.be')
+        ? url.pathname.split('/')[1]
+        : url.pathname.match(/^\/(?:shorts|embed|live)\/([^/]+)/)?.[1] || url.searchParams.get('v');
+      // A playlist or a channel is not one video
+      if (id && YOUTUBE_ID.test(id)) {
         return {
           platform: 'YouTube',
-          problemSlugOrId,
+          problemSlugOrId: id,
         };
       }
-    } else if (url.hostname.includes('cses.fi')) {
+    } else if (isHost(url, 'cses.fi')) {
       const parsedCsesId = extractCsesTaskId(trimmed);
       if (parsedCsesId) {
         return {
@@ -110,21 +95,21 @@ export function parseTaskLink(link: string): ParsedTaskLink | null {
 export function getTaskLink(task: { platform: string; problem_slug_or_id: string }): string {
   const cleanId = (task.problem_slug_or_id || '').replace(/::year:.*$/, '');
   if (task.platform === 'LeetCode') {
-    return `https://leetcode.com/problems/${cleanId}`;
+    return `https://leetcode.com/problems/${encodeURIComponent(cleanId)}`;
   } else if (task.platform === 'Codeforces') {
     const problem = parseJudgeProblem('Codeforces', cleanId);
     if (problem) {
       return judgeProblemUrl(problem);
-    } else if (cleanId.includes('/')) {
-      const parts = cleanId.split('/');
-      return `https://codeforces.com/problemset/problem/${parts[0]}/${parts[1]}`;
     }
+    // Large gyms go on with AA, AB, …, which cannot be solved on the site
+    const gym = cleanId.match(/^(\d+)\/?([A-Za-z][A-Za-z0-9]*)$/);
+    if (gym) return judgeProblemUrl({ platform: 'Codeforces', contestId: gym[1], problem: gym[2].toUpperCase() });
     return `https://codeforces.com/problemset/problem/${cleanId}`;
   } else if (task.platform === 'AtCoder') {
     const problem = parseJudgeProblem('AtCoder', cleanId);
     return problem ? judgeProblemUrl(problem) : 'https://atcoder.jp/contests/';
   } else if (task.platform === 'YouTube') {
-    return `https://www.youtube.com/watch?v=${cleanId}`;
+    return `https://www.youtube.com/watch?v=${encodeURIComponent(cleanId)}`;
   } else if (task.platform === 'CSES') {
     return getCsesTaskUrl(cleanId);
   }

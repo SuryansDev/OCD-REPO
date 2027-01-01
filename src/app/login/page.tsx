@@ -23,7 +23,7 @@ function LoginForm() {
   useEffect(() => {
     const errorParam = searchParams.get('error');
     if (errorParam) {
-      setError(decodeURIComponent(errorParam));
+      setError(errorParam);
     }
   }, [searchParams]);
 
@@ -71,17 +71,17 @@ function LoginForm() {
       .from('users')
       .select('role, approval_status, roll_number, year')
       .eq('id', data.user.id)
-      .single();
+      .maybeSingle();
 
-    if (profileError || !profile) {
-      setError(`Profile Error: ${profileError?.message || 'Missing profile'}.`);
+    if (profileError) {
+      setError(`Profile Error: ${profileError.message}.`);
       setLoading(false);
       return;
     }
 
-    if (profile.role === 'admin') {
+    if (profile?.role === 'admin') {
       window.location.href = next ?? '/admin';
-    } else if (!profile.roll_number || !profile.year) {
+    } else if (!profile || !profile.roll_number || !profile.year) {
       window.location.href = '/onboarding';
     } else if (profile.approval_status !== 'approved') {
       window.location.href = '/pending';

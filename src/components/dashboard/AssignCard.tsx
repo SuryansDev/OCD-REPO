@@ -22,20 +22,23 @@ const formatDay = (dateIST: string) =>
 
 /** Mentors assign one question. Admins and common mentors can also start CP-31 sheets that hand out one a day. */
 export default function AssignCard({
-  viewerId, isStaff, menteeCount, users, scheduledTasks, cohortTasks, taskGroups, sheets,
-  deletingScheduledId, busySheetId, onAssign, onStartSheets, onChangeSheet, onDeleteScheduled, onSelectGroup,
+  viewerId, viewerYear, isStaff, isAdmin, menteeCount, menteeIds, users, scheduledTasks, cohortTasks, taskGroups, sheets,
+  deletingScheduledIds, busySheetIds, onAssign, onStartSheets, onChangeSheet, onDeleteScheduled, onSelectGroup,
 }: {
   viewerId?: string;
+  viewerYear?: string | null;
   /** Admins and common mentors, who may assign to whole years and schedule sheets. */
   isStaff: boolean;
+  isAdmin: boolean;
   menteeCount: number;
+  menteeIds: ReadonlySet<string>;
   users: MentorOption[];
   scheduledTasks: ScheduledTask[];
   cohortTasks: any[];
   taskGroups: TaskGroup[];
   sheets: SheetSchedule[];
-  deletingScheduledId: number | null;
-  busySheetId: number | null;
+  deletingScheduledIds: ReadonlySet<number>;
+  busySheetIds: ReadonlySet<number>;
   onAssign: (link: string, date: string, targetYear: string) => Promise<boolean>;
   onStartSheets: (link: string, ratings: number[], startDate: string, targetYear: string) => Promise<boolean>;
   onChangeSheet: (sheet: SheetSchedule, action: 'pause' | 'resume' | 'cancel') => void;
@@ -75,8 +78,10 @@ export default function AssignCard({
     return { date: day, label, fullLabel: formatScheduledDateLabel(day, todayIST) };
   });
 
-  const yearCounts: Record<string, number> = { all: users.length };
-  users.forEach((u) => {
+  // Common mentors are students too: the list leaves them out, but they get the question of their year as well
+  const students = isAdmin ? users : [...users, { year: viewerYear }];
+  const yearCounts: Record<string, number> = { all: students.length };
+  students.forEach((u) => {
     if (u.year) yearCounts[u.year] = (yearCounts[u.year] || 0) + 1;
   });
 
@@ -115,7 +120,7 @@ export default function AssignCard({
           </p>
         </div>
         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-brand-100 dark:bg-brand-950 text-brand-800 dark:text-brand-300 border border-brand-200 dark:border-brand-800 shrink-0">
-          <Clock className="w-3 h-3 text-brand-600 dark:text-brand-400" /> Auto-sync: Daily on First Visit (IST)
+          <Clock className="w-3 h-3 text-brand-600 dark:text-brand-400" /> Auto-sync: Daily at 4:00 AM IST
         </span>
       </div>
 
@@ -128,9 +133,9 @@ export default function AssignCard({
 
       <form onSubmit={handleSubmit} className="mt-4">
         <fieldset
-          disabled={!canAssign}
+          disabled={!canAssign || busy}
           aria-describedby={canAssign ? undefined : 'assign-locked'}
-          className="min-w-0 space-y-4 disabled:opacity-60 disabled:[&_*]:cursor-not-allowed"
+          className={`min-w-0 space-y-4 disabled:[&_*]:cursor-not-allowed ${canAssign ? '' : 'opacity-60'}`}
         >
           {/* Common Mentor / Admin Target Audience Selector */}
           {isStaff && (
@@ -257,7 +262,7 @@ export default function AssignCard({
                 </span>
               ) : (
                 <span className="text-amber-800 dark:text-amber-400 font-medium flex items-center gap-1">
-                  ⏰ Scheduled for <strong>{formatScheduledDateLabel(date, todayIST)}</strong> — will roll out automatically to all assigned students on that day upon first visit.
+                  ⏰ Scheduled for <strong>{formatScheduledDateLabel(date, todayIST)}</strong> — will roll out automatically to all assigned students on that day, with the first visit or the 4:00 AM IST sync.
                 </span>
               )}
             </div>
@@ -291,7 +296,7 @@ export default function AssignCard({
         sheets={sheets}
         todayIST={todayIST}
         viewerId={viewerId}
-        busySheetId={busySheetId}
+        busySheetIds={busySheetIds}
         onChange={onChangeSheet}
       />
 
@@ -306,8 +311,10 @@ export default function AssignCard({
           allCohortTasks={cohortTasks}
           allUsers={users}
           onDeleteScheduledTask={onDeleteScheduled}
-          deletingScheduledId={deletingScheduledId}
+          deletingScheduledIds={deletingScheduledIds}
           isCommonMentorOrAdmin={isStaff}
+          isAdmin={isAdmin}
+          menteeIds={menteeIds}
           currentUserId={viewerId}
           onQuickScheduleFocus={
             canAssign
@@ -336,7 +343,17 @@ export default function AssignCard({
                 className="flex items-center justify-between text-sm p-3 rounded-lg bg-white dark:bg-surface-850 border border-brand-100 dark:border-brand-900/60 hover:border-brand-300 dark:hover:border-brand-700 hover:shadow-sm cursor-pointer transition-all"
               >
                 <div className="flex items-center gap-2">
-                  <span className="font-bold text-surface-900 dark:text-surface-100">{formatProblemTitle(group.problem_slug_or_id, group.platform)}</span>
+                  {/* The whole row can be clicked. This is for the keyboard */}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectGroup(group);
+                    }}
+                    className="text-left font-bold text-surface-900 dark:text-surface-100 focus-visible:outline-none focus-visible:underline underline-offset-2"
+                  >
+                    {formatProblemTitle(group.problem_slug_or_id, group.platform)}
+                  </button>
                   <a
                     href={getTaskLink(group)}
                     target="_blank"

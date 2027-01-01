@@ -1,16 +1,22 @@
 -- ============================================================
 -- FULL-FLEDGED SCRIPT TO CREATE / PROMOTE ADMIN ACCOUNT
--- Run this directly in Supabase SQL Editor
+-- Put the email and a password into the two lines below, in the Supabase
+-- SQL Editor and not in this file: what is committed can be read by everybody.
+-- An account that exists gets this password and becomes an admin.
 -- ============================================================
 
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 DO $$
 DECLARE
-  v_admin_email       TEXT := 'admin@nitkkr.ac.in';     -- Change if desired
-  v_admin_password    TEXT := 'Admin@12345';            -- Change if desired
+  v_admin_email       TEXT := lower(btrim('PUT-THE-EMAIL-HERE'));
+  v_admin_password    TEXT := 'PUT-A-PASSWORD-HERE';
   v_admin_id          UUID;
 BEGIN
+  IF v_admin_email NOT LIKE '%_@_%._%' OR v_admin_password = 'PUT-A-PASSWORD-HERE' OR length(v_admin_password) < 12 THEN
+    RAISE EXCEPTION 'Nothing was changed. Put an email address and a password of at least 12 characters into the lines at the top first.';
+  END IF;
+
   -- 1. Check if auth user already exists
   SELECT id INTO v_admin_id FROM auth.users WHERE email = v_admin_email;
 
@@ -60,13 +66,26 @@ BEGIN
       '',
       ''
     );
+
+    -- Supabase needs this one for signing in with email and password
+    INSERT INTO auth.identities (id, user_id, identity_data, provider, provider_id, last_sign_in_at, created_at, updated_at)
+    VALUES (
+      gen_random_uuid(),
+      v_admin_id,
+      jsonb_build_object('sub', v_admin_id::text, 'email', v_admin_email),
+      'email',
+      v_admin_id::text,
+      now(),
+      now(),
+      now()
+    );
   ELSE
     -- If user already exists in auth, update password and metadata
     UPDATE auth.users
     SET 
       encrypted_password = crypt(v_admin_password, gen_salt('bf')),
       email_confirmed_at = COALESCE(email_confirmed_at, now()),
-      raw_user_meta_data = raw_user_meta_data || '{"role": "admin"}'::jsonb,
+      raw_user_meta_data = COALESCE(raw_user_meta_data, '{}'::jsonb) || '{"role": "admin"}'::jsonb,
       updated_at = now()
     WHERE id = v_admin_id;
   END IF;

@@ -1,4 +1,5 @@
 import { AlertCircle, CheckCircle2, Loader2 } from 'lucide-react';
+import { syncFor } from '../profileState';
 
 interface PlatformSync {
   handle: string | null;
@@ -33,8 +34,9 @@ export default function SyncStatus({ sync, handle = '', edited = false, checking
       </span>
     );
   }
-  if (!sync?.connected || sync.handle?.toLowerCase() !== handle.toLowerCase()) return null;
-  return sync.status === 'ok' ? (
+  const found = syncFor(sync, handle);
+  if (!found) return null;
+  return found.status === 'ok' ? (
     <span className={`${base} text-emerald-700 dark:text-emerald-400`}>
       <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5" /> Verified
     </span>

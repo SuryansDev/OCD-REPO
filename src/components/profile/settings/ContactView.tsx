@@ -44,6 +44,8 @@ export default function ContactView({ profile, analytics }: { profile: UserProfi
   const cf = cleanCodeforcesHandle(profile.cf_handle);
   const at = cleanAtCoderHandle(profile.atcoder_handle);
   const phone = profile.contact_number?.trim() || '';
+  // People write things like "ask me" here too, and an empty number only opens an empty dialler
+  const dial = phone.replace(/[^\d+]/g, '');
   return (
     <>
       <PanelHeader title="Coding profiles and contact" sub="Coding handles and contact details for this member." className="mb-4" />
@@ -77,7 +79,7 @@ export default function ContactView({ profile, analytics }: { profile: UserProfi
         label="Mobile number"
         value={phone}
         empty="Not provided"
-        action={phone && <a href={`tel:${phone.replace(/[^\d+]/g, '')}`} aria-label={`Call ${phone}`} className={actionClass}>Call</a>}
+        action={/\d/.test(dial) && <a href={`tel:${dial}`} aria-label={`Call ${phone}`} className={actionClass}>Call</a>}
       />
       <LeetCodeNote own={false} needsAction={Boolean(analytics?.leetcode.connected && analytics.leetcode.status !== 'ok')} className="border-t border-[color:var(--hairline)] pt-4" />
     </>

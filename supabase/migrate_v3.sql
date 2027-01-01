@@ -1,3 +1,11 @@
+-- security_hardening.sql has stricter rules. Without this check, this older file would undo them.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'protect_user_columns') THEN
+    RAISE EXCEPTION 'Nothing was changed. This database has security_hardening.sql, and this older file would undo a part of it. You do not need it.';
+  END IF;
+END $$;
+
 -- 1. Create mentorship_requests table
 CREATE TABLE public.mentorship_requests (
   id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -11,7 +19,7 @@ CREATE TABLE public.mentorship_requests (
 -- 2. Update roles constraint
 -- PostgreSQL requires dropping the old constraint and adding a new one for CHECK constraints
 ALTER TABLE public.users DROP CONSTRAINT IF EXISTS users_role_check;
-ALTER TABLE public.users ADD CONSTRAINT users_role_check CHECK (role IN ('admin', 'user'));
+ALTER TABLE public.users ADD CONSTRAINT users_role_check CHECK (role IN ('admin', 'user', 'common_mentor'));
 
 -- 3. Update existing users to 'user'
 UPDATE public.users SET role = 'user' WHERE role IN ('mentor', 'mentee');

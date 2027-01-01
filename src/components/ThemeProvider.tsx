@@ -54,7 +54,12 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   // Initialize theme from localStorage on mount
   useEffect(() => {
-    const stored = localStorage.getItem('theme') as Theme | null;
+    let stored: string | null = null;
+    try {
+      stored = localStorage.getItem('theme');
+    } catch {
+      // Blocked by the browser: follow the device
+    }
     const initialTheme: Theme =
       stored === 'light' || stored === 'dark' || stored === 'system' ? stored : 'system';
 
@@ -153,7 +158,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
             if (transitionIdRef.current === currentId) {
               root.classList.remove('theme-transitioning');
             }
-          });
+          })
+          .catch(() => {});
         return;
       } catch {
         root.classList.remove('theme-transitioning');

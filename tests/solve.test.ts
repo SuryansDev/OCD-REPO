@@ -46,6 +46,7 @@ describe('readExtensionMessage', () => {
       { type: 'ready', version: '1' },
       { source: 'ocd-site', v: 2, type: 'hello' },
       { source: 'cf-side-editor', type: 'ready', version: '1' },
+      { source: 'cf-side-editor', v: NaN, type: 'ready', version: '1' },
       from({ type: 'ready' }),
       from({ type: 'unknown' }),
       from({ type: 'synced', completed: 'many' }),

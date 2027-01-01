@@ -1,8 +1,9 @@
+import { ID_CHUNK, assignToStudents, chunksOf, getActiveMentees, getYearStudents } from './assign';
 import { cleanCodeforcesHandle, cleanLeetCodeHandle } from './handles';
 import type { PlatformSyncStatus, Task } from './types';
 import { getDateOffsetIST, getTodayIST, toISTDateString } from './dateUtils';
 import { DEFAULT_HEADERS, fetchWithTimeout, noteCFRateLimit, resetCFPace, scheduleCFCall } from './platformFetch';
-import { addCodeforcesSubmission, createSolveIndex, leetCodeSolveIndex, type SolveIndex } from './solves';
+import { addCodeforcesSubmission, createSolveIndex, isUnknownLeetCodeUser, leetCodeSolveIndex, type SolveIndex } from './solves';
 import { fetchAllRows } from './fetchAllRows';
 import { computeStreak, computeStreakMetrics, type StreakTask } from './streaks';
 import { rollOutSheets } from './sheets';
@@ -16,151 +17,162 @@ interface CFInfoResult {
   errorMsg?: string;
 }
 
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** A request gets this long, but never longer than the whole sync has left. */
+const within = (ms: number, deadline: number) => Math.max(0, Math.min(ms, deadline - Date.now()));
+const isLimit = (answer: any) => String(answer?.comment || '').toLowerCase().includes('limit');
+
 // ─── Codeforces: fetch user info (rating) ───────────────────
-async function fetchCFInfo(handle: string, retries = 2): Promise<CFInfoResult> {
+async function fetchCFInfo(handle: string, deadline = Infinity, retries = 2): Promise<CFInfoResult> {
   const h = cleanCodeforcesHandle(handle);
   if (!h) {
     return { ok: false, status: 'missing', errorMsg: 'No Codeforces handle configured' };
   }
-  for (let attempt = 0; attempt <= retries; attempt++) {
+  let errorMsg = 'Codeforces API timed out';
+  for (let attempt = 0; attempt <= retries && Date.now() < deadline; attempt++) {
     try {
-      if (attempt > 0) {
-        await new Promise((r) => setTimeout(r, 500 * attempt));
-      }
+      if (attempt > 0) await pause(500 * attempt);
       const res = await scheduleCFCall(() =>
         fetchWithTimeout(
           `https://codeforces.com/api/user.info?handles=${encodeURIComponent(h)}`,
           { headers: DEFAULT_HEADERS, next: { revalidate: 0 } },
-          8000
+          within(8000, deadline)
         )
       );
       const data = await res.json().catch(() => null);
-      if (data?.comment && data.comment.toLowerCase().includes('limit')) {
+      if (isLimit(data)) {
         noteCFRateLimit();
+        errorMsg = 'Codeforces rate limit exceeded';
         continue;
       }
-      if (!res.ok || data?.status !== 'OK' || !data?.result?.length) {
-        const comment = data?.comment || 'Codeforces handle not found or private';
-        const isNotFound = comment.toLowerCase().includes('not found');
-        return {
-          ok: false,
-          status: isNotFound ? 'private_or_not_found' : 'error',
-          errorMsg: comment,
-        };
+      if (res.ok && data?.status === 'OK' && data?.result?.length) {
+        return { ok: true, status: 'ok', info: data.result[0] };
       }
-      return { ok: true, status: 'ok', info: data.result[0] };
+      // Only Codeforces itself can say that somebody does not exist, not the error page of a server that is down
+      if (data?.comment) {
+        const isNotFound = String(data.comment).toLowerCase().includes('not found');
+        return { ok: false, status: isNotFound ? 'private_or_not_found' : 'error', errorMsg: data.comment };
+      }
+      errorMsg = `Codeforces did not answer (HTTP ${res.status})`;
     } catch (err: any) {
-      if (attempt === retries) {
-        return {
-          ok: false,
-          status: 'error',
-          errorMsg: err?.name === 'AbortError' ? 'Codeforces API timed out' : err?.message || 'Network error querying Codeforces API',
-        };
-      }
+      errorMsg = err?.name === 'AbortError' ? 'Codeforces API timed out' : err?.message || 'Network error querying Codeforces API';
     }
   }
-  return { ok: false, status: 'error', errorMsg: 'Codeforces rate limit exceeded' };
+  return { ok: false, status: 'error', errorMsg };
 }
 
 // ─── Codeforces: bulk user.info fetcher with bisect fallback ─
-async function fetchCFInfoBatchMap(handles: string[]): Promise<Map<string, CFInfoResult>> {
+/**
+ * Whoever is not in the answer has to be asked about alone. When Codeforces is down everybody left is marked as
+ * not checked: asking about each of them would use up the time that the other platforms need.
+ */
+async function fetchCFInfoBatchMap(handles: string[], deadline = Infinity): Promise<Map<string, CFInfoResult>> {
   const results = new Map<string, CFInfoResult>();
-  const uniqueHandles = Array.from(new Set(handles.map((h) => cleanCodeforcesHandle(h)).filter(Boolean) as string[]));
-  if (uniqueHandles.length === 0) return results;
+  const byKey = new Map(handles.map((h) => cleanCodeforcesHandle(h)).filter(Boolean).map((h) => [h.toLowerCase(), h]));
+  const uniqueHandles = Array.from(byKey.values());
 
-  async function resolveChunk(chunk: string[], retries = 1): Promise<void> {
-    if (chunk.length === 0) return;
-    if (chunk.length === 1) {
-      results.set(chunk[0].toLowerCase(), await fetchCFInfo(chunk[0]));
-      return;
-    }
+  const TRIES = 3;
+  let timeouts = 0;
+  let failedChunks = 0;
+  const isDown = () => timeouts >= 2 || failedChunks >= 2;
 
-    try {
-      const joined = chunk.map((h) => encodeURIComponent(h)).join(';');
-      const res = await scheduleCFCall(() =>
-        fetchWithTimeout(
-          `https://codeforces.com/api/user.info?handles=${joined}`,
-          { headers: DEFAULT_HEADERS, next: { revalidate: 0 } },
-          9000
-        )
-      );
-      const data = await res.json().catch(() => null);
+  async function resolveChunk(chunk: string[]): Promise<void> {
+    for (let attempt = 0; attempt < TRIES; attempt++) {
+      if (attempt > 0) await pause(1000 * attempt);
+      if (isDown() || Date.now() >= deadline) return;
 
-      if (data?.comment && data.comment.toLowerCase().includes('limit')) {
+      let res: Response;
+      let data: any;
+      try {
+        const joined = chunk.map((h) => encodeURIComponent(h)).join(';');
+        res = await scheduleCFCall(() =>
+          fetchWithTimeout(
+            `https://codeforces.com/api/user.info?handles=${joined}`,
+            { headers: DEFAULT_HEADERS, next: { revalidate: 0 } },
+            within(9000, deadline)
+          )
+        );
+        data = await res.json().catch(() => null);
+      } catch {
+        timeouts++;
+        continue;
+      }
+      timeouts = 0;
+
+      if (isLimit(data)) {
         noteCFRateLimit();
-        if (retries > 0) {
-          await new Promise((r) => setTimeout(r, 600));
-          return resolveChunk(chunk, retries - 1);
-        }
+        if (attempt === TRIES - 1) return;
+        continue;
       }
 
       if (res.ok && data?.status === 'OK' && Array.isArray(data?.result)) {
-        for (let idx = 0; idx < chunk.length; idx++) {
-          const info = data.result[idx] || data.result.find((r: any) => r?.handle?.toLowerCase() === chunk[idx].toLowerCase());
-          if (info) {
-            results.set(chunk[idx].toLowerCase(), { ok: true, status: 'ok', info });
-          } else {
-            results.set(chunk[idx].toLowerCase(), {
-              ok: false,
-              status: 'private_or_not_found',
-              errorMsg: 'Codeforces handle not found',
-            });
+        chunk.forEach((handle, idx) => {
+          // Somebody who changed their handle comes back with the new one, in the same place
+          const info =
+            data.result.find((r: any) => r?.handle?.toLowerCase() === handle.toLowerCase()) ||
+            (data.result.length === chunk.length ? data.result[idx] : null);
+          if (info) results.set(handle.toLowerCase(), { ok: true, status: 'ok', info });
+        });
+        failedChunks = 0;
+        return;
+      }
+
+      // One wrong handle spoils the whole request, so look for it in halves
+      if (data?.status === 'FAILED') {
+        if (chunk.length === 1) {
+          const comment = String(data.comment || '');
+          if (comment.toLowerCase().includes('not found')) {
+            results.set(chunk[0].toLowerCase(), { ok: false, status: 'private_or_not_found', errorMsg: comment });
           }
+          return;
         }
-        return;
-      }
-
-      // If Codeforces reports an invalid handle in the batch, bisect quickly to isolate it
-      if (data?.comment && data.comment.toLowerCase().includes('not found')) {
         const mid = Math.ceil(chunk.length / 2);
-        await resolveChunk(chunk.slice(0, mid), 1);
-        await resolveChunk(chunk.slice(mid), 1);
+        await resolveChunk(chunk.slice(0, mid));
+        await resolveChunk(chunk.slice(mid));
         return;
       }
-    } catch {
-      // Fall back cleanly via bisection / individual checks
     }
-
-    const mid = Math.ceil(chunk.length / 2);
-    await resolveChunk(chunk.slice(0, mid), 0);
-    await resolveChunk(chunk.slice(mid), 0);
+    failedChunks++;
   }
 
   const CHUNK_SIZE = 25;
-  for (let i = 0; i < uniqueHandles.length; i += CHUNK_SIZE) {
-    await resolveChunk(uniqueHandles.slice(i, i + CHUNK_SIZE));
-  }
+  for (const chunk of chunksOf(uniqueHandles, CHUNK_SIZE)) await resolveChunk(chunk);
 
+  if (isDown()) {
+    for (const handle of uniqueHandles) {
+      if (!results.has(handle.toLowerCase())) {
+        results.set(handle.toLowerCase(), { ok: false, status: 'error', errorMsg: 'Codeforces did not answer' });
+      }
+    }
+  }
   return results;
 }
 
 // ─── Codeforces: fetch latest contest ───────────────────────
-async function fetchCFRating(handle: string, retries = 2) {
+/** Null when they never took part in one, undefined when Codeforces did not say. */
+async function fetchCFRating(handle: string, deadline = Infinity, retries = 2): Promise<any> {
   const h = cleanCodeforcesHandle(handle);
   if (!h) return null;
-  for (let attempt = 0; attempt <= retries; attempt++) {
+  for (let attempt = 0; attempt <= retries && Date.now() < deadline; attempt++) {
     try {
-      if (attempt > 0) {
-        await new Promise((r) => setTimeout(r, 500 * attempt));
-      }
+      if (attempt > 0) await pause(500 * attempt);
       const res = await scheduleCFCall(() =>
         fetchWithTimeout(
           `https://codeforces.com/api/user.rating?handle=${encodeURIComponent(h)}`,
           { headers: DEFAULT_HEADERS, next: { revalidate: 0 } },
-          8000
+          within(8000, deadline)
         )
       );
-      if (!res.ok) continue;
       const data = await res.json().catch(() => null);
-      if (data?.comment && data.comment.toLowerCase().includes('limit')) {
+      if (isLimit(data)) {
         noteCFRateLimit();
         continue;
       }
-      if (data?.status !== 'OK' || !data?.result?.length) return null;
-      return data.result[data.result.length - 1];
+      if (!res.ok || data?.status !== 'OK' || !Array.isArray(data?.result)) continue;
+      return data.result[data.result.length - 1] ?? null;
     } catch {}
   }
-  return null;
+  return undefined;
 }
 
 interface CFSolvedResult {
@@ -170,7 +182,7 @@ interface CFSolvedResult {
 }
 
 // ─── Codeforces: count unique solved problems ───────────────
-async function fetchCFSolved(handle: string, retries = 3): Promise<CFSolvedResult> {
+async function fetchCFSolved(handle: string, deadline = Infinity, retries = 3): Promise<CFSolvedResult> {
   const h = cleanCodeforcesHandle(handle);
   if (!h) return { ok: false, count: 0 };
 
@@ -184,20 +196,18 @@ async function fetchCFSolved(handle: string, retries = 3): Promise<CFSolvedResul
     let pageResult: any[] | null = null;
     let terminalFailure = false;
 
-    for (let attempt = 0; attempt <= retries; attempt++) {
+    for (let attempt = 0; attempt <= retries && Date.now() < deadline; attempt++) {
       try {
-        if (attempt > 0) {
-          await new Promise((r) => setTimeout(r, 500 * attempt));
-        }
+        if (attempt > 0) await pause(500 * attempt);
         const res = await scheduleCFCall(() =>
           fetchWithTimeout(
             `https://codeforces.com/api/user.status?handle=${encodeURIComponent(h)}&from=${from}&count=${PAGE_SIZE}`,
             { headers: DEFAULT_HEADERS, next: { revalidate: 0 } },
-            15000
+            within(15000, deadline)
           )
         );
         const data = await res.json().catch(() => null);
-        if (data?.comment && data.comment.toLowerCase().includes('limit')) {
+        if (isLimit(data)) {
           noteCFRateLimit();
           continue;
         }
@@ -254,7 +264,7 @@ interface LCProfileResult {
 }
 
 // ─── LeetCode: fetch profile + contest history in ONE call ──
-async function fetchLCCombined(handle: string): Promise<LCProfileResult> {
+async function fetchLCCombined(handle: string, deadline = Infinity): Promise<LCProfileResult> {
   const h = cleanLeetCodeHandle(handle);
   if (!h) {
     return { ok: false, status: 'missing', errorMsg: 'No LeetCode handle configured' };
@@ -307,7 +317,7 @@ async function fetchLCCombined(handle: string): Promise<LCProfileResult> {
         }),
         next: { revalidate: 0 },
       },
-      8000
+      within(8000, deadline)
     );
 
     if (!res.ok) {
@@ -317,11 +327,13 @@ async function fetchLCCombined(handle: string): Promise<LCProfileResult> {
     const data = await res.json().catch(() => null);
 
     if (!data?.data?.matchedUser) {
-      const errMsg = data?.errors?.[0]?.message || 'LeetCode profile is private or username does not exist';
+      const isUnknown = isUnknownLeetCodeUser(data);
       return {
         ok: false,
-        status: 'private_or_not_found',
-        errorMsg: errMsg,
+        status: isUnknown ? 'private_or_not_found' : 'error',
+        errorMsg:
+          data?.errors?.[0]?.message ||
+          (isUnknown ? 'LeetCode profile is private or username does not exist' : 'LeetCode sent an answer that could not be read'),
       };
     }
 
@@ -330,7 +342,8 @@ async function fetchLCCombined(handle: string): Promise<LCProfileResult> {
     const ranking = data.data.userContestRanking;
     const history = data.data.userContestRankingHistory;
     const attended = Array.isArray(history) ? history.filter((c: any) => c.attended) : [];
-    const latestContest = attended.length > 0 ? attended[attended.length - 1] : null;
+    const startOf = (c: any) => c.contest?.startTime || 0;
+    const latestContest = attended.reduce((latest: any, c: any) => (!latest || startOf(c) >= startOf(latest) ? c : latest), null);
 
     return {
       ok: true,
@@ -394,6 +407,7 @@ async function rollOutScheduledTasks(supabase: any, targetDateIST?: string) {
     }
 
     for (const scheduled of pendingScheduled) {
+      let isMine = false;
       try {
         const { data: claimed, error: claimError } = await supabase
           .from('scheduled_tasks')
@@ -409,87 +423,42 @@ async function rollOutScheduledTasks(supabase: any, targetDateIST?: string) {
         if (claimError || !claimed) {
           continue;
         }
+        isMine = true;
 
-        let targetYear = (scheduled as any).target_year || null;
-        let cleanProblemSlug = scheduled.problem_slug_or_id;
+        let targetYear: string | null = scheduled.target_year || null;
+        let problemId: string = scheduled.problem_slug_or_id;
 
-        if (!targetYear && cleanProblemSlug.includes('::year:')) {
-          const parts = cleanProblemSlug.split('::year:');
-          cleanProblemSlug = parts[0];
-          targetYear = parts[1];
+        // How a year was saved before the database had a column for it. Only for those who may choose one:
+        // the rest of a link can say this too
+        const [withoutYear, oldYear] = problemId.split('::year:');
+        if (!targetYear && oldYear !== undefined) {
+          problemId = withoutYear;
+          const { data: mentor, error } = await supabase.from('users').select('role').eq('id', scheduled.mentor_id).maybeSingle();
+          if (error) throw new Error(error.message);
+          if (['common_mentor', 'admin'].includes(mentor?.role)) targetYear = oldYear;
         }
 
-        let targetStudentIds: string[] = [];
+        const studentIds = targetYear
+          ? await getYearStudents(supabase, targetYear)
+          : (await getActiveMentees(supabase, scheduled.mentor_id)).ids;
 
-        if (targetYear) {
-          let studentQuery = supabase
-            .from('users')
-            .select('id')
-            .neq('role', 'admin')
-            .eq('approval_status', 'approved');
-
-          if (targetYear !== 'all') {
-            studentQuery = studentQuery.eq('year', targetYear);
-          }
-
-          const { data: students, error: studentError } = await studentQuery;
-          if (studentError) {
-            errors.push(`Scheduled task ${scheduled.id}: Failed to fetch year ${targetYear} students (${studentError.message})`);
-            await supabase.from('scheduled_tasks').update({ status: 'pending', rolled_out_at: null }).eq('id', scheduled.id);
-            continue;
-          }
-          targetStudentIds = (students || []).map((s: any) => s.id);
-        } else {
-          const { data: mentorships, error: msError } = await supabase
-            .from('mentorships')
-            .select('mentee_id')
-            .eq('mentor_id', scheduled.mentor_id);
-
-          if (msError) {
-            errors.push(`Mentor ${scheduled.mentor_id}: Failed to fetch mentees (${msError.message})`);
-            await supabase.from('scheduled_tasks').update({ status: 'pending', rolled_out_at: null }).eq('id', scheduled.id);
-            continue;
-          }
-          targetStudentIds = (mentorships || []).map((m: any) => m.mentee_id);
-        }
-
-        const uniqueStudentIds = Array.from(new Set(targetStudentIds)).filter(Boolean);
-
-        if (uniqueStudentIds.length > 0) {
-          const { data: existingTasks } = await supabase
-            .from('tasks')
-            .select('assigned_to')
-            .in('assigned_to', uniqueStudentIds)
-            .eq('platform', scheduled.platform)
-            .eq('problem_slug_or_id', cleanProblemSlug)
-            .eq('assigned_date', scheduled.scheduled_date);
-
-          const alreadyAssignedSet = new Set((existingTasks || []).map((t: any) => t.assigned_to));
-          const studentsToAssign = uniqueStudentIds.filter((id) => !alreadyAssignedSet.has(id));
-
-          if (studentsToAssign.length > 0) {
-            const taskRows = studentsToAssign.map((studentId) => ({
-              assigned_by: scheduled.mentor_id,
-              assigned_to: studentId,
-              platform: scheduled.platform,
-              problem_slug_or_id: cleanProblemSlug,
-              status: 'Pending',
-              assigned_date: scheduled.scheduled_date,
-            }));
-
-            const { error: insertError } = await supabase.from('tasks').insert(taskRows);
-
-            if (insertError) {
-              errors.push(`Scheduled task ${scheduled.id}: Failed to insert tasks: ${insertError.message}`);
-            } else {
-              totalTasksCreated += taskRows.length;
-            }
-          }
-        }
-
+        totalTasksCreated += await assignToStudents(
+          supabase,
+          {
+            assigned_by: scheduled.mentor_id,
+            platform: scheduled.platform,
+            problem_slug_or_id: problemId,
+            assigned_date: scheduled.scheduled_date,
+          },
+          studentIds
+        );
         rolledOutCount++;
       } catch (err: any) {
         errors.push(`Scheduled task ${scheduled.id}: ${err?.message || err}`);
+        if (!isMine) continue;
+        // Give it back, so that the next visit tries again. Who has it already is skipped then
+        const { error } = await supabase.from('scheduled_tasks').update({ status: 'pending', rolled_out_at: null }).eq('id', scheduled.id);
+        if (error) errors.push(`Scheduled task ${scheduled.id}: Could not be given back (${error.message})`);
       }
     }
   } catch (err: any) {
@@ -510,10 +479,12 @@ type StreakTaskRow = StreakTask & Pick<Task, 'id' | 'assigned_to'>;
  * like lost streaks.
  */
 async function fetchStreakTasks(supabase: any, userIds?: string[]): Promise<Map<string, StreakTaskRow[]>> {
-  const rows = await fetchAllRows<StreakTaskRow>((from, to) => {
-    const query = supabase.from('tasks').select('id, assigned_to, status, assigned_date, created_at, completed_at');
-    return (userIds ? query.in('assigned_to', userIds) : query).order('id', { ascending: true }).range(from, to);
-  });
+  const read = (ids?: string[]) =>
+    fetchAllRows<StreakTaskRow>((from, to) => {
+      const query = supabase.from('tasks').select('id, assigned_to, status, assigned_date, created_at, completed_at');
+      return (ids ? query.in('assigned_to', ids) : query).order('id', { ascending: true }).range(from, to);
+    });
+  const rows = userIds && userIds.length > ID_CHUNK ? (await Promise.all(chunksOf(userIds).map(read))).flat() : await read(userIds);
   const byUser = new Map<string, StreakTaskRow[]>();
   for (const row of rows) {
     const list = byUser.get(row.assigned_to);
@@ -544,16 +515,44 @@ export async function fetchAllUserStats(supabase: any): Promise<any[]> {
   return allRows;
 }
 
+// What is saved about each platform. Left out when it did not answer, so that the last known numbers stay
+const CF_CONTEST_COLUMNS = ['cf_latest_contest_name', 'cf_latest_contest_rank', 'cf_latest_contest_rating', 'cf_latest_contest_date'];
+const CF_COLUMNS = ['cf_rating', 'cf_max_rating', 'cf_total_solved', ...CF_CONTEST_COLUMNS];
+const LC_COLUMNS = [
+  'lc_rating',
+  'lc_total_solved',
+  'lc_latest_contest_name',
+  'lc_latest_contest_rank',
+  'lc_latest_contest_rating',
+  'lc_latest_contest_solved',
+  'lc_latest_contest_date',
+];
+
+/**
+ * For a handle that was changed: its numbers were those of another account, and they would stay
+ * for as long as the platform does not answer. Throws when they cannot be cleared.
+ */
+export async function forgetStats(supabase: any, userId: string, changed: { codeforces: boolean; leetcode: boolean }): Promise<void> {
+  const columns = [...(changed.codeforces ? CF_COLUMNS : []), ...(changed.leetcode ? LC_COLUMNS : [])];
+  if (columns.length === 0) return;
+  const empty = Object.fromEntries(columns.map((column) => [column, column.includes('_latest_') ? null : 0]));
+  const { error } = await supabase.from('user_stats').update(empty).eq('user_id', userId);
+  if (error) throw new Error(error.message);
+}
+
 // ─── Compute User Stats for a single user ────────────────────
+/** `incomplete`: a platform did not answer, or not to everything. Its columns are not in `statsPayload` then. */
 export async function computeUserStats(
   supabase: any,
   u: any,
   preloadedMaxStreak?: number,
   preloadedCFInfo?: CFInfoResult | null,
-  preloadedExistingStats?: any
+  preloadedExistingStats?: any,
+  deadline = Infinity
 ): Promise<{
   statsPayload: Record<string, any>;
   issue?: any;
+  incomplete: boolean;
 }> {
   const statsPayload: Record<string, any> = {
     user_id: u.id,
@@ -585,6 +584,11 @@ export async function computeUserStats(
   const lcClean = cleanLeetCodeHandle(u.lc_handle);
   let cfSolves: SolveIndex | undefined;
   let lcSolves: SolveIndex | undefined;
+  let incomplete = false;
+  const keepSaved = (columns: string[]) => {
+    incomplete = true;
+    for (const column of columns) delete statsPayload[column];
+  };
 
   // Run Codeforces and LeetCode concurrently for this user without mutating outer status bindings
   const cfTask = async (): Promise<{ status: PlatformSyncStatus; errorMsg: string | null }> => {
@@ -595,22 +599,22 @@ export async function computeUserStats(
       };
     }
 
-    const cfInfoResult = preloadedCFInfo ?? (await fetchCFInfo(cfClean));
+    const cfInfoResult = preloadedCFInfo ?? (await fetchCFInfo(cfClean, deadline));
 
     if (cfInfoResult.ok && cfInfoResult.info) {
       statsPayload.cf_rating = cfInfoResult.info.rating || 0;
       statsPayload.cf_max_rating = cfInfoResult.info.maxRating || 0;
 
       const [cfLatest, cfSolvedResult] = await Promise.all([
-        fetchCFRating(cfClean),
-        fetchCFSolved(cfClean),
+        fetchCFRating(cfClean, deadline),
+        fetchCFSolved(cfClean, deadline),
       ]);
 
       cfSolves = cfSolvedResult.solves;
       if (cfSolvedResult.ok) {
         statsPayload.cf_total_solved = cfSolvedResult.count;
-      } else if (preloadedExistingStats?.cf_total_solved) {
-        statsPayload.cf_total_solved = preloadedExistingStats.cf_total_solved;
+      } else {
+        keepSaved(['cf_total_solved']);
       }
 
       if (cfLatest) {
@@ -618,12 +622,11 @@ export async function computeUserStats(
         statsPayload.cf_latest_contest_rank = cfLatest.rank;
         statsPayload.cf_latest_contest_rating = cfLatest.newRating;
         statsPayload.cf_latest_contest_date = new Date(cfLatest.ratingUpdateTimeSeconds * 1000).toISOString();
-      } else if (preloadedExistingStats?.cf_latest_contest_name) {
-        statsPayload.cf_latest_contest_name = preloadedExistingStats.cf_latest_contest_name;
-        statsPayload.cf_latest_contest_rank = preloadedExistingStats.cf_latest_contest_rank;
-        statsPayload.cf_latest_contest_rating = preloadedExistingStats.cf_latest_contest_rating;
-        statsPayload.cf_latest_contest_date = preloadedExistingStats.cf_latest_contest_date;
+      } else if (cfLatest === undefined) {
+        keepSaved(CF_CONTEST_COLUMNS);
       }
+    } else if (cfInfoResult.status === 'error') {
+      keepSaved(CF_COLUMNS);
     }
 
     return {
@@ -640,7 +643,7 @@ export async function computeUserStats(
       };
     }
 
-    const lcResult = await fetchLCCombined(lcClean);
+    const lcResult = await fetchLCCombined(lcClean, deadline);
     lcSolves = lcResult.solves;
 
     if (lcResult.ok && lcResult.profile) {
@@ -656,15 +659,8 @@ export async function computeUserStats(
           ? new Date(lcResult.latestContest.contest.startTime * 1000).toISOString()
           : null;
       }
-    } else if (lcResult.status === 'error' && preloadedExistingStats) {
-      // Preserve last known good LC numbers on transient network/timeout error
-      statsPayload.lc_rating = preloadedExistingStats.lc_rating || 0;
-      statsPayload.lc_total_solved = preloadedExistingStats.lc_total_solved || 0;
-      statsPayload.lc_latest_contest_name = preloadedExistingStats.lc_latest_contest_name || null;
-      statsPayload.lc_latest_contest_rank = preloadedExistingStats.lc_latest_contest_rank ?? null;
-      statsPayload.lc_latest_contest_rating = preloadedExistingStats.lc_latest_contest_rating ?? null;
-      statsPayload.lc_latest_contest_solved = preloadedExistingStats.lc_latest_contest_solved ?? null;
-      statsPayload.lc_latest_contest_date = preloadedExistingStats.lc_latest_contest_date || null;
+    } else if (lcResult.status === 'error') {
+      keepSaved(LC_COLUMNS);
     }
 
     return {
@@ -676,11 +672,12 @@ export async function computeUserStats(
   const [cfOutcome, lcOutcome, atcoder] = await Promise.all([
     cfTask(),
     lcTask(),
-    checkAtCoder(supabase, u).catch((err) => {
+    checkAtCoder(supabase, u, undefined, deadline === Infinity ? {} : { deadline }).catch((err) => {
       console.error(`[SyncEngine] Could not check AtCoder for ${u.id}:`, err);
-      return { solves: undefined };
+      return { solves: undefined, check: undefined };
     }),
   ]);
+  if (atcoder.check?.status === 'unavailable') incomplete = true;
   const cfStatus = cfOutcome.status;
   const cfErrorMsg = cfOutcome.errorMsg;
   const lcStatus = lcOutcome.status;
@@ -736,23 +733,25 @@ export async function computeUserStats(
   statsPayload.max_streak = streakMetrics.max_streak;
   statsPayload.last_solve_date = streakMetrics.last_solve_date;
 
-  return { statsPayload, issue };
+  return { statsPayload, issue, incomplete };
 }
 
 // ─── Diagnostic Columns Check & Safe Upsert ───────────────────
 let _hasDiagnosticsColumns: boolean | null = null;
 
+const isMissingDiagnostics = (error: any) =>
+  ['PGRST204', '42703'].includes(error?.code) && /(lc|cf)_(status|error_msg)/.test(error.message || '');
+
 export async function checkDiagnosticsColumns(supabase: any): Promise<boolean> {
   if (_hasDiagnosticsColumns !== null) return _hasDiagnosticsColumns;
   try {
     const { error } = await supabase.from('user_stats').select('lc_status').limit(1);
-    if (error && (error.code === 'PGRST204' || error.message?.includes('lc_status') || error.message?.includes('column'))) {
-      _hasDiagnosticsColumns = false;
-    } else {
-      _hasDiagnosticsColumns = true;
-    }
+    if (isMissingDiagnostics(error)) _hasDiagnosticsColumns = false;
+    // Any other trouble says nothing about the columns, so the next one asks again
+    else if (error) return true;
+    else _hasDiagnosticsColumns = true;
   } catch {
-    _hasDiagnosticsColumns = false;
+    return true;
   }
   return _hasDiagnosticsColumns;
 }
@@ -774,7 +773,7 @@ export async function upsertUserStatsSafely(supabase: any, statsPayload: Record<
 
   let { data, error } = await supabase.from('user_stats').upsert(dbPayload, { onConflict: 'user_id' });
 
-  if (error && (error.code === 'PGRST204' || error.message?.includes('column'))) {
+  if (isMissingDiagnostics(error)) {
     _hasDiagnosticsColumns = false;
     const fallbackPayload = sanitizeStatsPayloadForDB(statsPayload, false);
     const retry = await supabase.from('user_stats').upsert(fallbackPayload, { onConflict: 'user_id' });
@@ -785,30 +784,15 @@ export async function upsertUserStatsSafely(supabase: any, statsPayload: Record<
   return { data, error };
 }
 
-async function upsertUserStatsBatchSafely(supabase: any, payloads: Record<string, any>[]) {
-  if (payloads.length === 0) return { error: null };
-  const hasDiag = await checkDiagnosticsColumns(supabase);
-  const sanitized = payloads.map((p) => sanitizeStatsPayloadForDB(p, hasDiag));
-
-  let { error } = await supabase.from('user_stats').upsert(sanitized, { onConflict: 'user_id' });
-
-  if (error && (error.code === 'PGRST204' || error.message?.includes('column'))) {
-    _hasDiagnosticsColumns = false;
-    const fallbackRows = payloads.map((p) => sanitizeStatsPayloadForDB(p, false));
-    const retry = await supabase.from('user_stats').upsert(fallbackRows, { onConflict: 'user_id' });
-    error = retry.error;
-  }
-
-  return { error };
-}
-
 // ─── Instant Single-User Streak Recalculation (Zero external API) ────
-/** Also returns whether missing today would be fine, which is not stored. */
+/** Also returns whether missing today would be fine, which is not stored. Throws when something cannot be read or saved. */
 export async function recalculateUserStreak(supabase: any, userId: string) {
-  const [tasksByUser, { data: existingRow }] = await Promise.all([
+  const [tasksByUser, { data: existingRow, error: readError }] = await Promise.all([
     fetchStreakTasks(supabase, [userId]),
     supabase.from('user_stats').select('*').eq('user_id', userId).maybeSingle(),
   ]);
+  // Not the same as having no row: the best streak would be written over
+  if (readError) throw new Error(readError.message);
 
   const tasks = tasksByUser.get(userId) || [];
   const streakMetrics = computeStreakMetrics(
@@ -824,7 +808,7 @@ export async function recalculateUserStreak(supabase: any, userId: string) {
       existingRow.last_solve_date !== streakMetrics.last_solve_date;
 
     if (changed) {
-      await supabase
+      const { error } = await supabase
         .from('user_stats')
         .update({
           current_streak: streakMetrics.current_streak,
@@ -832,10 +816,11 @@ export async function recalculateUserStreak(supabase: any, userId: string) {
           last_solve_date: streakMetrics.last_solve_date,
         })
         .eq('user_id', userId);
+      if (error) throw new Error(error.message);
     }
   } else {
     // Use yesterday's timestamp so a newly created user doesn't trick hasDailySyncRunTodayIST
-    await supabase.from('user_stats').upsert(
+    const { error } = await supabase.from('user_stats').upsert(
       {
         user_id: userId,
         current_streak: streakMetrics.current_streak,
@@ -845,28 +830,51 @@ export async function recalculateUserStreak(supabase: any, userId: string) {
       },
       { onConflict: 'user_id' }
     );
+    if (error) throw new Error(error.message);
   }
 
   return { ...streakMetrics, safe_today: computeStreak(tasks).safeToday };
+}
+
+const RETRY_MS = 300;
+
+/**
+ * For after a solve was saved: the next check finds nothing new then, so a streak that is
+ * not written now stays too low until the nightly sync. Tries twice, and returns null when
+ * both fail. Never throws.
+ */
+export async function recalculateStreakSafely(supabase: any, userId: string) {
+  try {
+    return await recalculateUserStreak(supabase, userId).catch(async () => {
+      await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+      return recalculateUserStreak(supabase, userId);
+    });
+  } catch (err: any) {
+    console.error(`[SyncEngine] Could not recalculate the streak of ${userId}:`, err?.message || err);
+    return null;
+  }
 }
 
 // ─── Fast DB-Only Streak Sync for All Eligible Users (< 500ms) ──────
 export async function syncAllUserStreaksFromDB(
   supabase: any,
   options?: { preloadedUsers?: any[]; preloadedStats?: any[] }
-): Promise<{ updated: number; total: number }> {
-  const [usersRes, statsList, tasksByUser] = await Promise.all([
-    options?.preloadedUsers
-      ? Promise.resolve({ data: options.preloadedUsers, error: null })
-      : supabase
+): Promise<{ updated: number; total: number; errors: string[] }> {
+  const [users, statsList, tasksByUser] = await Promise.all([
+    options?.preloadedUsers ??
+      fetchAllRows((from, to) =>
+        supabase
           .from('users')
           .select('id, year, roll_number, approval_status, role')
-          .neq('role', 'admin'),
+          .neq('role', 'admin')
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
     options?.preloadedStats ? Promise.resolve(options.preloadedStats) : fetchAllUserStats(supabase),
     fetchStreakTasks(supabase),
   ]);
 
-  const eligibleUsers = (usersRes?.data || []).filter((u: any) => {
+  const eligibleUsers = users.filter((u: any) => {
     if (u.role === 'admin' || u.approval_status === 'rejected') return false;
     const hasRoll = Boolean(u.roll_number && String(u.roll_number).trim() !== '');
     const hasYear = Boolean(u.year && String(u.year).trim() !== '');
@@ -876,7 +884,9 @@ export async function syncAllUserStreaksFromDB(
   const existingStatsMap = new Map<string, any>();
   (statsList || []).forEach((s: any) => existingStatsMap.set(s.user_id, s));
 
-  const rowsToUpsert: Record<string, any>[] = [];
+  // Only what was worked out here. The rest may have been synced since it was read
+  const changedRows: Record<string, any>[] = [];
+  const newRows: Record<string, any>[] = [];
   const yesterdayTimestamp = new Date(Date.now() - 86400000).toISOString();
 
   for (const u of eligibleUsers) {
@@ -887,34 +897,34 @@ export async function syncAllUserStreaksFromDB(
       existing?.last_solve_date || null
     );
 
+    const row = {
+      user_id: u.id,
+      current_streak: streakMetrics.current_streak,
+      max_streak: streakMetrics.max_streak,
+      last_solve_date: streakMetrics.last_solve_date,
+    };
+
     if (!existing) {
-      rowsToUpsert.push({
-        user_id: u.id,
-        current_streak: streakMetrics.current_streak,
-        max_streak: streakMetrics.max_streak,
-        last_solve_date: streakMetrics.last_solve_date,
-        synced_at: yesterdayTimestamp,
-      });
+      newRows.push({ ...row, synced_at: yesterdayTimestamp });
     } else if (
       existing.current_streak !== streakMetrics.current_streak ||
       existing.max_streak !== streakMetrics.max_streak ||
       existing.last_solve_date !== streakMetrics.last_solve_date
     ) {
-      rowsToUpsert.push({
-        ...existing,
-        current_streak: streakMetrics.current_streak,
-        max_streak: streakMetrics.max_streak,
-        last_solve_date: streakMetrics.last_solve_date,
-      });
+      changedRows.push(row);
     }
   }
 
-  const UPSERT_CHUNK = 100;
-  for (let i = 0; i < rowsToUpsert.length; i += UPSERT_CHUNK) {
-    await upsertUserStatsBatchSafely(supabase, rowsToUpsert.slice(i, i + UPSERT_CHUNK));
+  let updated = 0;
+  const errors: string[] = [];
+  // Apart, because the rows of one request all need the same columns
+  for (const rows of [...chunksOf(changedRows), ...chunksOf(newRows)]) {
+    const { error } = await supabase.from('user_stats').upsert(rows, { onConflict: 'user_id' });
+    if (error) errors.push(`Streaks: ${error.message}`);
+    else updated += rows.length;
   }
 
-  return { updated: rowsToUpsert.length, total: eligibleUsers.length };
+  return { updated, total: eligibleUsers.length, errors };
 }
 
 /** Students whose streak was already checked today by this server. */
@@ -946,7 +956,8 @@ export async function expireStreaks(supabase: any, stats: any[]): Promise<any[]>
       const streak = computeStreakMetrics(tasksByUser.get(s.user_id) || [], s.max_streak, s.last_solve_date);
       // Unchanged when a freeze covered the day, or nothing was assigned
       if (streak.current_streak !== s.current_streak || streak.last_solve_date !== s.last_solve_date) {
-        const { error } = await supabase.from('user_stats').update(streak).eq('user_id', s.user_id);
+        // Not when they solved something in the meantime, which has saved the right one
+        const { error } = await supabase.from('user_stats').update(streak).eq('user_id', s.user_id).eq('last_solve_date', s.last_solve_date);
         if (error) throw new Error(error.message);
         changed.set(s.user_id, { ...s, ...streak });
       }
@@ -957,7 +968,7 @@ export async function expireStreaks(supabase: any, stats: any[]): Promise<any[]>
 }
 
 // ─── Sync Single User Stats on Demand (e.g. handle update) ───
-export async function syncSingleUserStats(supabase: any, userId: string) {
+export async function syncSingleUserStats(supabase: any, userId: string, deadline?: number) {
   const { data: user, error: userError } = await supabase
     .from('users')
     .select('id, full_name, email, cf_handle, lc_handle')
@@ -974,7 +985,8 @@ export async function syncSingleUserStats(supabase: any, userId: string) {
     user,
     existing?.max_streak || 0,
     null,
-    existing
+    existing,
+    deadline
   );
 
   const { error: upsertError } = await upsertUserStatsSafely(supabase, statsPayload);
@@ -983,7 +995,7 @@ export async function syncSingleUserStats(supabase: any, userId: string) {
     return { success: false, error: upsertError.message };
   }
 
-  return { success: true, stats: statsPayload, issue };
+  return { success: true, stats: { ...existing, ...statsPayload }, issue };
 }
 
 // ─── Sync Leaderboard Rankings ──────────────────────────────
@@ -996,19 +1008,24 @@ export async function syncLeaderboardRankings(
   }
 ) {
   resetCFPace();
-  const { data: allUsers, error: usersError } = await supabase
-    .from('users')
-    .select('id, full_name, email, year, roll_number, cf_handle, lc_handle, approval_status, role')
-    .neq('role', 'admin');
-
-  if (usersError || !allUsers) {
+  let allUsers: any[];
+  try {
+    allUsers = await fetchAllRows((from, to) =>
+      supabase
+        .from('users')
+        .select('id, full_name, email, year, roll_number, cf_handle, lc_handle, approval_status, role')
+        .neq('role', 'admin')
+        .order('id', { ascending: true })
+        .range(from, to)
+    );
+  } catch (err: any) {
     return {
       synced: 0,
       total: 0,
       skippedFresh: 0,
       stoppedDueToTimeBudget: false,
       issues: [],
-      errors: [usersError?.message || 'Failed to fetch users'],
+      errors: [err?.message || 'Failed to fetch users'],
     };
   }
 
@@ -1026,8 +1043,9 @@ export async function syncLeaderboardRankings(
     .or('role.eq.admin,approval_status.eq.rejected');
 
   if (invalidUsers && invalidUsers.length > 0) {
-    const invalidIds = invalidUsers.map((u: any) => u.id);
-    await supabase.from('user_stats').delete().in('user_id', invalidIds);
+    for (const ids of chunksOf<string>(invalidUsers.map((u: any) => u.id))) {
+      await supabase.from('user_stats').delete().in('user_id', ids);
+    }
   }
 
   // Paginated pre-load of existing stats (fixes 1000-row truncation!)
@@ -1037,10 +1055,17 @@ export async function syncLeaderboardRankings(
   existingStatsList.forEach((s: any) => existingStatsMap.set(s.user_id, s));
 
   // Phase 1 (< 0.5s): Immediately guarantee EVERY eligible user's IST streak is up to date!
-  await syncAllUserStreaksFromDB(supabase, {
-    preloadedUsers: allUsers,
-    preloadedStats: existingStatsList,
-  });
+  const errors: string[] = [];
+  try {
+    const streaks = await syncAllUserStreaksFromDB(supabase, {
+      preloadedUsers: allUsers,
+      preloadedStats: existingStatsList,
+    });
+    errors.push(...streaks.errors);
+  } catch (err: any) {
+    // Each of them gets another chance below
+    errors.push(`Streaks: ${err?.message || err}`);
+  }
 
   // Refresh existingStatsMap streak numbers in memory so any skipped user stays clean
   const freshCutoffMs =
@@ -1074,11 +1099,10 @@ export async function syncLeaderboardRankings(
   const cfInfoMap =
     options?.deadlineMs && Date.now() >= options.deadlineMs
       ? new Map<string, CFInfoResult>()
-      : await fetchCFInfoBatchMap(cfHandlesToCheck);
+      : await fetchCFInfoBatchMap(cfHandlesToCheck, options?.deadlineMs);
 
   let synced = 0;
   let stoppedDueToTimeBudget = false;
-  const errors: string[] = [];
   const issues: Array<{
     user_id: string;
     full_name: string;
@@ -1107,13 +1131,20 @@ export async function syncLeaderboardRankings(
           const cfClean = cleanCodeforcesHandle(u.cf_handle);
           const preloadedCFInfo = cfClean ? cfInfoMap.get(cfClean.toLowerCase()) || null : null;
 
-          const { statsPayload, issue } = await computeUserStats(
+          const { statsPayload, issue, incomplete } = await computeUserStats(
             supabase,
             u,
             existing?.max_streak || 0,
             preloadedCFInfo,
-            existing
+            existing,
+            options?.deadlineMs
           );
+          // Cut off, not refused: they come first in the next pass instead of counting as synced
+          if (incomplete && options?.deadlineMs && Date.now() >= options.deadlineMs) {
+            stoppedDueToTimeBudget = true;
+            await recalculateStreakSafely(supabase, u.id);
+            return;
+          }
           if (issue) issues.push(issue);
 
           const { error: upsertError } = await upsertUserStatsSafely(supabase, statsPayload);
@@ -1209,6 +1240,11 @@ export async function executeDailySync(options?: {
   };
 }
 
+/** The result for a scheduled job, whose answer can end up in a log: how many had trouble, but not who. */
+export function withoutPeople({ issues, errors, ...rest }: Awaited<ReturnType<typeof executeDailySync>>) {
+  return { ...rest, issueCount: issues.length, errorCount: errors?.length ?? 0 };
+}
+
 // ─── First User Visit Daily Sync Trigger ──────────────────────────────────────
 declare global {
   // eslint-disable-next-line no-var
@@ -1285,7 +1321,12 @@ export async function triggerDailySyncIfFirstVisitToday(supabase: any, todayIST?
     targetDateIST: targetDate,
     skipFreshHours: 6,
   })
+    .then((result) => {
+      // The next visit goes on with the others
+      if (result.partial) globalThis.__ocdLastSyncDateIST = undefined;
+    })
     .catch((err) => {
+      globalThis.__ocdLastSyncDateIST = undefined;
       console.error('[AutoRefresh] Background daily sync error on first visit:', err);
     })
     .finally(() => {

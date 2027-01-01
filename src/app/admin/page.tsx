@@ -7,6 +7,8 @@ import Navbar from '@/components/Navbar';
 import SegmentedControl from '@/components/motion/SegmentedControl';
 import { useEntrance } from '@/components/motion/useEntrance';
 import { getPageCache, setPageCache } from '@/lib/pageCache';
+import { fetchAllRows } from '@/lib/fetchAllRows';
+import { countMoves } from '@/lib/yearProgress';
 import EmailReminders from '@/components/admin/EmailReminders';
 import { toast } from '@/components/Toast';
 import type { UserProfile, ApprovalStatus, UserStats } from '@/lib/types';
@@ -26,6 +28,9 @@ const FILTER_PILLS = {
   active: 'bg-emerald-600',
   deactivated: 'bg-red-600',
 };
+
+/** 'unknown': not checked yet, which is nobody's mistake. */
+const isBroken = (status?: string | null) => Boolean(status && status !== 'ok' && status !== 'unknown');
 
 interface LoadedMembers {
   users: UserProfile[];
@@ -62,6 +67,7 @@ export default function AdminDashboard() {
   const [upToDate, setUpToDate] = useState(false);
   const entrance = useEntrance(!loading);
   const [syncingRankings, setSyncingRankings] = useState(false);
+  const [progressing, setProgressing] = useState(false);
   const [copiedUserId, setCopiedUserId] = useState<string | null>(null);
 
   // Filters & search
@@ -85,20 +91,23 @@ export default function AdminDashboard() {
     }
     setProfile(userProfile);
 
-    // Fetch all users
-    const { data: allUsers } = await supabase.from('users').select('*').order('created_at', { ascending: false });
-    if (allUsers) {
+    try {
+      const allUsers = await fetchAllRows<UserProfile>((from, to) =>
+        supabase.from('users').select('*').order('created_at', { ascending: false }).order('id', { ascending: true }).range(from, to)
+      );
       setUsers(allUsers);
       setUpToDate(true);
-    }
 
-    // Fetch user stats for coding profile health tracking
-    const { data: stats } = await supabase.from('user_stats').select('*');
-    if (stats) {
+      // User stats for coding profile health tracking
+      const stats = await fetchAllRows<UserStats>((from, to) =>
+        supabase.from('user_stats').select('*').order('user_id', { ascending: true }).range(from, to)
+      );
       const statsMap: Record<string, UserStats> = {};
-      stats.forEach((s: any) => { statsMap[s.user_id] = s; });
+      stats.forEach((s) => { statsMap[s.user_id] = s; });
       setUserStats(statsMap);
-      if (allUsers) setPageCache<LoadedMembers>('admin', { users: allUsers, userStats: statsMap });
+      setPageCache<LoadedMembers>('admin', { users: allUsers, userStats: statsMap }, user.id);
+    } catch (e: any) {
+      toast.error('Could not load everything', e?.message || 'Please refresh the page.');
     }
 
     setLoading(false);
@@ -108,10 +117,21 @@ export default function AdminDashboard() {
     fetchData();
   }, [fetchData]);
 
-  const handleApproval = async (id: string, status: ApprovalStatus) => {
-    const { error } = await supabase.from('users').update({ approval_status: status }).eq('id', id);
+  /** `from`: what this page shows. Another admin may have decided differently in the meantime. */
+  const handleApproval = async (id: string, status: ApprovalStatus, from: ApprovalStatus) => {
+    const { data: changed, error } = await supabase
+      .from('users')
+      .update({ approval_status: status })
+      .eq('id', id)
+      .eq('approval_status', from)
+      .select('id');
     if (error) {
       toast.error('Update Failed', error.message);
+      return;
+    }
+    if (!changed?.length) {
+      toast.warning('Nothing changed', 'Somebody else has changed this account in the meantime. The list is loaded again.');
+      await fetchData();
       return;
     }
     if (status !== 'approved') {
@@ -121,17 +141,58 @@ export default function AdminDashboard() {
       status === 'approved' ? 'User Approved' : status === 'rejected' ? 'User Rejected' : 'Status Updated',
       `Account status successfully set to ${status}.`
     );
-    fetchData();
+    await fetchData();
   };
 
-  const handleCopyNotice = (u: UserProfile, lcError?: string | null, cfError?: string | null) => {
+  const progressYear = async () => {
+    const counts = countMoves(users);
+    const total = Object.values(counts).reduce((sum, n) => sum + n, 0);
+    if (total === 0) {
+      toast.info('No Progression Needed', 'All active students are already in their appropriate academic year.');
+      return;
+    }
+    const list = Object.entries(counts).map(([year, n]) => `Year ${year} to ${year === '4' ? 'Alumni' : `year ${Number(year) + 1}`}: ${n}`).join('\n');
+    if (!confirm(`Move ${total} ${total === 1 ? 'student' : 'students'} up one year?\n\n${list}\n\nThis cannot be undone with one click.`)) return;
+
+    const send = async (again: boolean) => {
+      const res = await fetch('/api/admin/progress-year', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ counts, again }),
+      });
+      return { ok: res.ok, data: await res.json().catch(() => null) };
+    };
+    setProgressing(true);
+    try {
+      let answer = await send(false);
+      if (answer.data?.refused === 'again' && confirm(`${answer.data.error} Move them up by another year?`)) answer = await send(true);
+      if (answer.ok && answer.data) {
+        toast.success('Progression Completed', `Successfully progressed ${answer.data.moved} students to their next academic year!`);
+      } else {
+        toast.error('Progression Failed', answer.data?.error || 'The server did not answer. Look at the years in the list before you try again.');
+      }
+    } catch {
+      toast.error('Progression Failed', 'The server did not answer. Look at the years in the list before you try again.');
+    }
+    // The old numbers must not be used again, also when loading fails
+    setUpToDate(false);
+    await fetchData();
+    setProgressing(false);
+  };
+
+  const handleCopyNotice = async (u: UserProfile, lcError?: string | null, cfError?: string | null) => {
     const text = `Hi ${u.full_name},
 We noticed an issue syncing your coding profile on the OCD Dashboard:
 ${lcError ? `• LeetCode: ${lcError} (If private, please go to LeetCode > Settings > Privacy and set your profile & submission history to Public)` : ''}
 ${cfError ? `• Codeforces: ${cfError} (Please verify that your handle "${u.cf_handle || 'Not set'}" is correct and active)` : ''}
 Please update your profile settings so your contest ratings and tasks can sync properly!`;
 
-    navigator.clipboard.writeText(text);
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      toast.error('Could not copy', 'The browser did not allow it.');
+      return;
+    }
     setCopiedUserId(u.id);
     setTimeout(() => setCopiedUserId(null), 3000);
   };
@@ -147,8 +208,8 @@ Please update your profile settings so your contest ratings and tasks can sync p
     
     // Explicit sync errors or private settings recorded in user_stats
     if (stats) {
-      if (stats.lc_status && stats.lc_status !== 'ok') return true;
-      if (stats.cf_status && stats.cf_status !== 'ok') return true;
+      if (isBroken(stats.lc_status)) return true;
+      if (isBroken(stats.cf_status)) return true;
     }
     return false;
   }, [userStats]);
@@ -245,8 +306,8 @@ Please update your profile settings so your contest ratings and tasks can sync p
                   const lcUrl = getLeetCodeProfileUrl(u.lc_handle);
                   const cfUrl = getCodeforcesProfileUrl(u.cf_handle);
 
-                  const lcHasIssue = !lcClean || (stats?.lc_status && stats.lc_status !== 'ok');
-                  const cfHasIssue = !cfClean || (stats?.cf_status && stats.cf_status !== 'ok');
+                  const lcHasIssue = !lcClean || isBroken(stats?.lc_status);
+                  const cfHasIssue = !cfClean || isBroken(stats?.cf_status);
 
                   const lcReason = !lcClean 
                     ? (u.lc_handle ? 'Invalid / placeholder username' : 'Missing LeetCode handle') 
@@ -447,10 +508,10 @@ Please update your profile settings so your contest ratings and tasks can sync p
                         </td>
                         <td className="px-4 py-3 text-right">
                           <div className="flex justify-end gap-2">
-                            <button onClick={() => handleApproval(u.id, 'approved')} className="text-emerald-600 dark:text-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 border border-emerald-200 dark:border-emerald-800/50 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors">
+                            <button onClick={() => handleApproval(u.id, 'approved', 'pending')} className="text-emerald-600 dark:text-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 border border-emerald-200 dark:border-emerald-800/50 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors">
                               <CheckCircle className="w-4 h-4" /> Approve
                             </button>
-                            <button onClick={() => handleApproval(u.id, 'rejected')} className="text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300 bg-red-50 dark:bg-red-950/50 hover:bg-red-100 dark:hover:bg-red-900/60 border border-red-200 dark:border-red-800/50 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors">
+                            <button onClick={() => handleApproval(u.id, 'rejected', 'pending')} className="text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300 bg-red-50 dark:bg-red-950/50 hover:bg-red-100 dark:hover:bg-red-900/60 border border-red-200 dark:border-red-800/50 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors">
                               <XCircle className="w-4 h-4" /> Reject
                             </button>
                           </div>
@@ -482,11 +543,11 @@ Please update your profile settings so your contest ratings and tasks can sync p
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-lg font-bold text-surface-900 dark:text-surface-100">Sync Leaderboard &amp; Cohort Tasks</h3>
                   <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse" /> Auto-Sync: Daily on First Visit (IST)
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse" /> Auto-Sync: Daily at 4:00 AM IST
                   </span>
                 </div>
                 <p className="text-xs text-surface-600 dark:text-surface-400 mt-1 leading-relaxed">
-                  Automatically runs daily upon the <strong>first user visit of the day</strong> to roll out mentors&apos; scheduled questions and sync LeetCode &amp; Codeforces ratings, streaks, solved counts, and privacy status for all students.
+                  Automatically runs every day at <strong>4:00 AM IST</strong> to roll out mentors&apos; scheduled questions and sync LeetCode &amp; Codeforces ratings, streaks, solved counts, and privacy status for all students.
                 </p>
               </div>
               <div className="mt-4 pt-4 border-t border-emerald-100 dark:border-emerald-900/40 flex items-center justify-between">
@@ -497,13 +558,17 @@ Please update your profile settings so your contest ratings and tasks can sync p
                     setSyncingRankings(true);
                     try {
                       const res = await fetch('/api/leaderboard/sync', { method: 'POST' });
-                      const data = await res.json();
+                      const data = await res.json().catch(() => null);
                       await fetchData();
-                      if (data.errors && data.errors.length > 0) {
+                      if (!res.ok || !data) {
+                        toast.error('Sync Failed', data?.error || 'The server did not finish. Please try again in a few minutes.');
+                      } else if (data.errors && data.errors.length > 0) {
                         toast.error(
                           'Sync Encountered Errors',
                           `${data.errors.length} user(s) failed to update. Check server logs.`
                         );
+                      } else if (data.partial) {
+                        toast.warning('Not Finished Yet', 'The time was not enough for everybody. Press Sync Rankings Now again to go on with the others.');
                       } else if (data.issues && data.issues.length > 0) {
                         toast.warning(
                           'Sync Completed with Notices',
@@ -538,53 +603,17 @@ Please update your profile settings so your contest ratings and tasks can sync p
               <div>
                 <h3 className="text-lg font-bold text-surface-900 dark:text-surface-100">End of Year Progression</h3>
                 <p className="text-xs text-surface-600 dark:text-surface-400 mt-1 leading-relaxed">
-                  Mass update student academic years. 1st &rarr; 2nd, 2nd &rarr; 3rd, 3rd &rarr; 4th, and 4th &rarr; <strong>&quot;Alumni&quot;</strong>. Admin accounts are safely excluded.
+                  Mass update student academic years. 1st &rarr; 2nd, 2nd &rarr; 3rd, 3rd &rarr; 4th, and 4th &rarr; <strong>&quot;Alumni&quot;</strong>. Admins and deactivated accounts are left out.
                 </p>
               </div>
               <div className="mt-4 pt-4 border-t border-amber-100 dark:border-amber-900/40 flex items-center justify-between">
                 <span className="text-xs text-amber-800 dark:text-amber-300 font-medium">Performs batch rollover</span>
                 <button 
-                  onClick={async () => {
-                    if (!confirm('Are you absolutely sure? This will shift EVERY student in the database up one year.')) return;
-                    
-                    const updates = otherUsers.filter(u => u.role !== 'admin').map(u => {
-                      let next = u.year || '';
-                      const yearStr = u.year || '';
-                      const currentYearNum = parseInt(yearStr.replace(/\D/g, ''), 10);
-                      
-                      if (yearStr === 'Alumni') {
-                        next = 'Alumni';
-                      } else if (currentYearNum === 1 || yearStr.startsWith('1')) {
-                        next = '2';
-                      } else if (currentYearNum === 2 || yearStr.startsWith('2')) {
-                        next = '3';
-                      } else if (currentYearNum === 3 || yearStr.startsWith('3')) {
-                        next = '4';
-                      } else if (currentYearNum === 4 || yearStr.startsWith('4')) {
-                        next = 'Alumni';
-                      }
-
-                      return { id: u.id, year: next };
-                    }).filter(u => u.year !== otherUsers.find(o => o.id === u.id)?.year);
-
-                    if (updates.length > 0) {
-                      setLoading(true);
-                      await Promise.all(updates.map(u => 
-                        supabase.from('users').update({ year: u.year, just_promoted: true }).eq('id', u.id)
-                      ));
-                      await fetchData();
-                      toast.success(
-                        'Progression Completed',
-                        `Successfully progressed ${updates.length} students to their next academic year!`
-                      );
-                    } else {
-                      toast.info('No Progression Needed', 'All active students are already in their appropriate academic year.');
-                    }
-                  }}
-                  disabled={!upToDate}
+                  onClick={progressYear}
+                  disabled={!upToDate || progressing}
                   className="btn-primary whitespace-nowrap bg-amber-500 hover:bg-amber-600 shadow-amber-500/20 text-xs py-2"
                 >
-                  Progress Academic Year
+                  {progressing && <Loader2 className="w-3.5 h-3.5 animate-spin" />} Progress Academic Year
                 </button>
               </div>
             </div>
@@ -652,8 +681,8 @@ Please update your profile settings so your contest ratings and tasks can sync p
                     const lcUrl = getLeetCodeProfileUrl(u.lc_handle);
                     const cfUrl = getCodeforcesProfileUrl(u.cf_handle);
 
-                    const lcIssue = !lcClean || (stats?.lc_status && stats.lc_status !== 'ok');
-                    const cfIssue = !cfClean || (stats?.cf_status && stats.cf_status !== 'ok');
+                    const lcIssue = !lcClean || isBroken(stats?.lc_status);
+                    const cfIssue = !cfClean || isBroken(stats?.cf_status);
                     const hasAnyIssue = isIssueUser(u);
 
                     return (
@@ -724,6 +753,8 @@ Please update your profile settings so your contest ratings and tasks can sync p
                         <td className="px-4 py-3">
                           <select
                             value={u.role}
+                            disabled={u.id === profile?.id}
+                            title={u.id === profile?.id ? 'Another admin has to change your role' : undefined}
                             onChange={async (e) => {
                               const newRole = e.target.value;
                               if (!confirm(`Change role of ${u.full_name} to ${newRole}?`)) return;
@@ -735,14 +766,17 @@ Please update your profile settings so your contest ratings and tasks can sync p
                                     `${error.message}. Please make sure you have executed supabase/migration_common_mentor_and_target_year.sql in your Supabase SQL Editor.`
                                   );
                                 } else {
-                                  setUsers((prev) => prev.map((item) => (item.id === u.id ? { ...item, role: newRole as any } : item)));
+                                  const change = (list: UserProfile[]) => list.map((item) => (item.id === u.id ? { ...item, role: newRole as UserProfile['role'] } : item));
+                                  setUsers(change);
+                                  const kept = getPageCache<LoadedMembers>('admin');
+                                  if (kept) setPageCache<LoadedMembers>('admin', { ...kept, users: change(kept.users) });
                                   toast.success('Role Updated', `Successfully updated ${u.full_name}'s role to ${newRole}!`);
                                 }
                               } catch (err: any) {
                                 toast.error('Error Updating Role', err?.message || String(err));
                               }
                             }}
-                            className={`text-[11px] font-bold rounded-lg px-2 py-1 uppercase cursor-pointer border transition-all ${
+                            className={`text-[11px] font-bold rounded-lg px-2 py-1 uppercase cursor-pointer disabled:cursor-not-allowed border transition-all ${
                               u.role === 'admin'
                                 ? 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800'
                                 : u.role === 'common_mentor'
@@ -764,11 +798,11 @@ Please update your profile settings so your contest ratings and tasks can sync p
                             >
                               <Edit2 className="w-3.5 h-3.5" />
                             </button>
-                            {u.approval_status === 'approved' ? (
+                            {u.id === profile?.id ? null : u.approval_status === 'approved' ? (
                               <button
                                 onClick={() => {
                                   if (confirm(`Deactivate ${u.full_name}? They will lose access to the dashboard.`)) {
-                                    handleApproval(u.id, 'rejected');
+                                    handleApproval(u.id, 'rejected', 'approved');
                                   }
                                 }}
                                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/50 hover:bg-red-100 dark:hover:bg-red-900/60 border border-red-200 dark:border-red-800/50 transition-all"
@@ -779,7 +813,7 @@ Please update your profile settings so your contest ratings and tasks can sync p
                               <button
                                 onClick={() => {
                                   if (confirm(`Reactivate ${u.full_name}? They will regain access to the dashboard.`)) {
-                                    handleApproval(u.id, 'approved');
+                                    handleApproval(u.id, 'approved', 'rejected');
                                   }
                                 }}
                                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 border border-emerald-200 dark:border-emerald-800/50 transition-all"

@@ -37,6 +37,7 @@ export function tierProgress(rating: number, series: SeriesKey): TierProgress {
     from,
     to: next.from,
     toGo: next.from - rating,
-    percent: Math.round(((rating - from) / (next.from - from)) * 100),
+    // Not rounded up: a full bar is the next tier
+    percent: Math.floor(((rating - from) / (next.from - from)) * 100),
   };
 }

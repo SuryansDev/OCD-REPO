@@ -1,3 +1,4 @@
+import { assignToStudents, getActiveMentees, getYearStudents } from './assign';
 import { CP31_SHEET_LENGTH, getSheetProblem } from './cp31';
 import { getTodayIST } from './dateUtils';
 import type { SheetSchedule } from './types';
@@ -9,23 +10,9 @@ export function isMissingTable(error: any): boolean {
   return error?.code === '42P01' || error?.code === 'PGRST205';
 }
 
-/** Approved students who receive a sheet's questions. */
-async function getRecipients(supabase: any, schedule: SheetSchedule): Promise<string[]> {
-  let query = supabase.from('users').select('id').neq('role', 'admin').eq('approval_status', 'approved');
-
-  if (schedule.target_year) {
-    if (schedule.target_year !== 'all') query = query.eq('year', schedule.target_year);
-  } else {
-    const { data, error } = await supabase.from('mentorships').select('mentee_id').eq('mentor_id', schedule.mentor_id);
-    if (error) throw new Error(error.message);
-    if (!data?.length) return [];
-    query = query.in('id', data.map((m: any) => m.mentee_id));
-  }
-
-  const { data, error } = await query;
-  if (error) throw new Error(error.message);
-  return (data || []).map((u: any) => u.id);
-}
+/** Who receives a sheet's questions: the same people as when the mentor or an admin assigns one by hand. */
+const getRecipients = async (supabase: any, schedule: SheetSchedule): Promise<string[]> =>
+  schedule.target_year ? getYearStudents(supabase, schedule.target_year) : (await getActiveMentees(supabase, schedule.mentor_id)).ids;
 
 async function rollOutOne(supabase: any, schedule: SheetSchedule, today: string): Promise<number | null> {
   const problem = getSheetProblem(schedule.rating, schedule.next_index);
@@ -41,12 +28,13 @@ async function rollOutOne(supabase: any, schedule: SheetSchedule, today: string)
   // Claim today's question first. Only one of several simultaneous visits can
   // match these conditions, so a question can never go out twice.
   const nextIndex = schedule.next_index + 1;
+  const isLast = nextIndex >= CP31_SHEET_LENGTH;
   const { data: claimed, error: claimError } = await supabase
     .from('sheet_schedules')
     .update({
       next_index: nextIndex,
       last_rollout_date: today,
-      status: nextIndex >= CP31_SHEET_LENGTH ? 'completed' : 'active',
+      status: isLast ? 'completed' : 'active',
     })
     .eq('id', schedule.id)
     .eq('status', 'active')
@@ -58,43 +46,23 @@ async function rollOutOne(supabase: any, schedule: SheetSchedule, today: string)
   if (!claimed) return null;
 
   try {
-    const { data: existing, error: existingError } = await supabase
-      .from('tasks')
-      .select('assigned_to')
-      .in('assigned_to', recipients)
-      .eq('platform', 'Codeforces')
-      .eq('problem_slug_or_id', problem.id)
-      .eq('assigned_date', today);
-    if (existingError) throw new Error(existingError.message);
-
-    const alreadyAssigned = new Set((existing || []).map((t: any) => t.assigned_to));
-    const rows = recipients
-      .filter((id) => !alreadyAssigned.has(id))
-      .map((id) => ({
-        assigned_by: schedule.mentor_id,
-        assigned_to: id,
-        platform: 'Codeforces',
-        problem_slug_or_id: problem.id,
-        status: 'Pending',
-        assigned_date: today,
-      }));
-
-    if (rows.length > 0) {
-      const { error } = await supabase.from('tasks').insert(rows);
-      if (error) throw new Error(error.message);
-    }
-    return rows.length;
+    return await assignToStudents(
+      supabase,
+      { assigned_by: schedule.mentor_id, platform: 'Codeforces', problem_slug_or_id: problem.id, assigned_date: today },
+      recipients
+    );
   } catch (err) {
-    // Give the question back so the next visit tries it again.
+    // Give the question back so the next visit tries it again. Somebody can have paused or stopped the sheet
+    // meanwhile, so its status only changes when it is the one from above.
     await supabase
       .from('sheet_schedules')
       .update({
         next_index: schedule.next_index,
         last_rollout_date: schedule.last_rollout_date,
-        status: 'active',
       })
       .eq('id', schedule.id)
       .eq('next_index', nextIndex);
+    if (isLast) await supabase.from('sheet_schedules').update({ status: 'active' }).eq('id', schedule.id).eq('status', 'completed');
     throw err;
   }
 }

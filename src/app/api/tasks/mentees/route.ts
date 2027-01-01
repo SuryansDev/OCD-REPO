@@ -69,10 +69,9 @@ export async function GET(request: NextRequest) {
     const { data: batch, error: batchError } = await query;
 
     if (batchError) {
-      if (joinSupported) {
+      // Later pages worked with it before, so there it is another problem
+      if (joinSupported && from === 0) {
         joinSupported = false;
-        allTasks = [];
-        from = 0;
         continue;
       }
       return NextResponse.json({ error: batchError.message }, { status: 500 });

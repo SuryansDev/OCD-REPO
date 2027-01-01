@@ -35,6 +35,8 @@ function typesetText(root: ParentNode & Node, platform: JudgePlatform) {
 /** AtCoder marks its formulas with <var>, also inside the <pre> that shows the input format. */
 function typesetVars(root: ParentNode) {
   root.querySelectorAll('var').forEach((el) => {
+    // Some old ones are written in HTML, and as plain text 10<sup>5</sup> would read 105
+    if (el.querySelector('sub, sup')) return;
     const tex = (el.textContent || '').trim();
     if (!el.closest(VERBATIM)) {
       el.replaceWith(renderFormula(tex, false));

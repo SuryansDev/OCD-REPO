@@ -13,6 +13,7 @@ import {
 import { prefersReducedMotion } from '@/components/motion/useReducedMotion';
 import { formatShortDateLabel, type HeatmapDay, type HeatmapGridResult } from '@/lib/profileAnalytics';
 import { KEPT_BY, type KeptBy } from '@/lib/streaks';
+import { WEEK_TOTAL, dayAfterKey, type Spot } from './spot';
 import styles from './streak.module.css';
 
 export type ActivitySource = 'ocd' | 'combined';
@@ -20,8 +21,6 @@ export type ActivitySource = 'ocd' | 'combined';
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 /** The year is drawn as two halves: 6 months shows the newer one, and phones stack them. */
 const HALF = 26;
-/** In place of a weekday: the bar with the total of the week. */
-const WEEK_TOTAL = 7;
 
 const WEEKDAY_MARKS = [1, 3, 5].map((day) => (
   <span key={day} style={{ gridRow: day + 2 }}>
@@ -101,12 +100,6 @@ interface ActivityCalendarProps {
   source: ActivitySource;
   /** Days without a solve that did not end the streak. */
   keptDays: Record<string, KeptBy>;
-}
-
-/** A day (0 to 6) or the total of a week (WEEK_TOTAL). */
-interface Spot {
-  week: number;
-  day: number;
 }
 
 export default function ActivityCalendar({ year, shown, source, keptDays }: ActivityCalendarProps) {
@@ -196,17 +189,8 @@ export default function ActivityCalendar({ year, shown, source, keptDays }: Acti
   };
 
   const handleKeyDown = (event: KeyboardEvent) => {
-    const at = spot ? Math.min(spot.week * 7 + spot.day, lastIndex) : lastIndex;
-    const moves: Record<string, number> = {
-      ArrowLeft: at - 7,
-      ArrowRight: at + 7,
-      ArrowUp: at - 1,
-      ArrowDown: at + 1,
-      Home: hidden * 7,
-      End: lastIndex,
-    };
     if (event.key === 'Escape') setSpot(null);
-    const to = moves[event.key];
+    const to = dayAfterKey(event.key, spot, hidden * 7, lastIndex);
     if (to === undefined) return;
     event.preventDefault();
     if (to >= hidden * 7 && to <= lastIndex) setSpot({ week: Math.floor(to / 7), day: to % 7 });

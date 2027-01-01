@@ -26,7 +26,8 @@ jobs:
             RESPONSE=$(curl --fail --silent --show-error --max-time 75 -X POST "$APP_URL/api/cron/sync" \
               -H "Authorization: Bearer $CRON_SECRET" \
               -H "Content-Type: application/json")
-            echo "Pass $pass response: $RESPONSE"
+            # Anybody can read these logs, and the answer has names and mail addresses in it
+            echo "Pass $pass: $(echo "$RESPONSE" | grep -o '"partial":[a-z]*' | head -n 1 || true)"
 
             if echo "$RESPONSE" | grep -q '"partial":false'; then
               echo "All eligible profiles are synced for today."

@@ -13,6 +13,9 @@ export default function TaskGroupModal({ group, onClose }: { group: any; onClose
     >
       <div
         onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Progress on ${formatProblemTitle(group.problem_slug_or_id, group.platform)}`}
         className="bg-white dark:bg-surface-900 rounded-2xl shadow-2xl border border-surface-200 dark:border-surface-800 w-full max-w-lg overflow-hidden animate-scale-in"
       >
         <div className="p-5 border-b border-surface-100 dark:border-surface-800 flex justify-between items-center bg-surface-50 dark:bg-surface-850">
@@ -26,9 +29,9 @@ export default function TaskGroupModal({ group, onClose }: { group: any; onClose
               {formatProblemTitle(group.problem_slug_or_id, group.platform)}
               <ExternalLink className="w-5 h-5 opacity-0 group-hover:opacity-100 transition-opacity" />
             </a>
-            <p className="text-xs font-semibold text-surface-500 dark:text-surface-400 mt-1 uppercase tracking-wider">{group.platform} • Assigned {new Date(group.assigned_date).toLocaleDateString()}</p>
+            <p className="text-xs font-semibold text-surface-500 dark:text-surface-400 mt-1 uppercase tracking-wider">{group.platform} • Assigned {new Date(group.assigned_date).toLocaleDateString(undefined, { timeZone: 'UTC' })}</p>
           </div>
-          <button onClick={onClose} className="p-2 text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 hover:bg-surface-200 dark:hover:bg-surface-800 rounded-lg transition-colors">
+          <button type="button" onClick={onClose} autoFocus aria-label="Close" className="p-2 text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 hover:bg-surface-200 dark:hover:bg-surface-800 rounded-lg transition-colors">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -57,7 +60,7 @@ export default function TaskGroupModal({ group, onClose }: { group: any; onClose
                 .map((t: any) => [t.assigned_to || t.assignee?.id || t.id, t])
             ).values()).map((t: any) => (
               <li key={t.id} className="flex items-center justify-between p-3 rounded-lg bg-surface-50 dark:bg-surface-850 border border-surface-200/70 dark:border-surface-800 text-sm">
-                <span className="font-medium text-surface-900 dark:text-surface-100">{t.assignee?.full_name}</span>
+                <span className="font-medium text-surface-900 dark:text-surface-100">{t.assignee?.full_name || 'Former member'}</span>
                 <span className="text-xs font-semibold text-amber-700 dark:text-amber-300 bg-amber-100 dark:bg-amber-950/80 border border-amber-200/70 dark:border-amber-800/60 px-2 py-0.5 rounded-md">Pending</span>
               </li>
             ))}

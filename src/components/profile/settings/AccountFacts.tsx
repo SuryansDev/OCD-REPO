@@ -19,13 +19,13 @@ function Fact({ icon: Icon, label, children }: { icon: LucideIcon; label: string
 }
 
 export default function AccountFacts({ profile, isOwnProfile }: { profile: UserProfile; isOwnProfile: boolean }) {
-  const [name, domain] = profile.email.split('@');
+  const [name, domain] = (profile.email || '—').split('@');
   return (
     <>
       <PanelHeader title="Personal information" sub={isOwnProfile ? "These details can't be edited here." : 'Account details for this member.'} />
       <dl className="-mb-[7px] mt-4 flex flex-1 flex-col">
         <Fact icon={Mail} label="Email">
-          {isOwnProfile ? (
+          {isOwnProfile || !profile.email ? (
             <EmailText name={name} domain={domain} />
           ) : (
             <a
@@ -39,7 +39,7 @@ export default function AccountFacts({ profile, isOwnProfile }: { profile: UserP
         <Fact icon={Hash} label="Roll number"><span className="tabular-nums">{profile.roll_number || '—'}</span></Fact>
         <Fact icon={GraduationCap} label="Year">{profile.year === 'Alumni' ? 'Alumni' : profile.year ? `Year ${profile.year}` : '—'}</Fact>
         <Fact icon={GitBranch} label="Branch">{profile.branch || '—'}</Fact>
-        <Fact icon={ShieldCheck} label="Role">{ROLES[profile.role]}</Fact>
+        <Fact icon={ShieldCheck} label="Role">{ROLES[profile.role] || profile.role}</Fact>
         {profile.created_at && <Fact icon={Calendar} label="Joined"><span className="tabular-nums">{formatShortDateLabel(profile.created_at)}</span></Fact>}
       </dl>
     </>

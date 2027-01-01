@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useIsomorphicLayoutEffect } from '@/components/motion/useIsomorphicLayoutEffect';
+import { CONFETTI_MS } from '@/components/Confetti';
 import { toast } from '@/components/Toast';
 import { listenToExtension, sendToExtension } from '@/lib/bridge/messages';
 import { EMPTY_DASHBOARD, getDashboardCache, setDashboardCache, type DashboardData } from '@/lib/dashboardCache';
 import { createClient } from '@/lib/supabase/client';
 import type { SheetSchedule, Task } from '@/lib/types';
-import { mergeDuplicateTasks } from './taskGroups';
+import { fromCache, fromServer } from './dashboardData';
+import { createBusyIds, createLoadOrder, createSwitchSaver } from './inOrder';
 
 const AUTO_VERIFY_EVERY_MS = 10 * 60 * 1000;
 const AUTO_VERIFY_KEY = 'ocd_last_auto_verify';
@@ -42,6 +44,13 @@ function claimAutoVerify(userId: string): boolean {
   }
 }
 
+/** The rows that wait for the server, and a way to run something for one of them. */
+function useBusyIds<T>() {
+  const [busy, setBusy] = useState<ReadonlySet<T>>(new Set());
+  const [run] = useState(() => createBusyIds<T>(setBusy));
+  return [busy, run] as const;
+}
+
 /** Loads everything the dashboard shows and holds the actions that change it. */
 export function useDashboard() {
   const router = useRouter();
@@ -53,9 +62,10 @@ export function useDashboard() {
   const [syncing, setSyncing] = useState(false);
   const [showConfetti, setShowConfetti] = useState(false);
   const [togglingTaskId, setTogglingTaskId] = useState<number | null>(null);
-  const [deletingScheduledId, setDeletingScheduledId] = useState<number | null>(null);
-  const [busyRequestId, setBusyRequestId] = useState<number | null>(null);
-  const [busySheetId, setBusySheetId] = useState<number | null>(null);
+  const [deletingScheduledIds, whileDeletingScheduled] = useBusyIds<number>();
+  const [busyRequestIds, whileAnswering] = useBusyIds<number>();
+  const [busySheetIds, whileChangingSheet] = useBusyIds<number>();
+  const [, whileRemovingMentee] = useBusyIds<string>();
   const confettiTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   // The newest data, so an action that waited for the server never writes back old rows
@@ -64,18 +74,31 @@ export function useDashboard() {
     const patch = typeof change === 'function' ? change(latest.current) : change;
     latest.current = { ...latest.current, ...patch };
     setData(latest.current);
-    setDashboardCache(patch);
+    setDashboardCache(patch, latest.current.profile?.id);
   }, []);
+
+  const [order] = useState(() => ({ core: createLoadOrder(), mentees: createLoadOrder(), board: createLoadOrder() }));
+  /** For what an action changed here: a load that read the rows before it must not undo it. */
+  const change = useCallback(
+    (how: (now: DashboardData) => Partial<DashboardData>) => {
+      order.core.changed();
+      update(how);
+    },
+    [order, update]
+  );
+  // The database could not save it, so it would come back with every refresh of this visit
+  const promotionSeen = useRef(false);
 
   const celebrate = useCallback(() => {
     clearTimeout(confettiTimer.current);
     setShowConfetti(true);
-    confettiTimer.current = setTimeout(() => setShowConfetti(false), 4500);
+    confettiTimer.current = setTimeout(() => setShowConfetti(false), CONFETTI_MS);
   }, []);
   useEffect(() => () => clearTimeout(confettiTimer.current), []);
 
   /** Tasks, people and requests. Returns null when they could not be loaded. */
-  const loadCore = useCallback(async () => {
+  const loadCore = useCallback(async (): Promise<any> => {
+    const load = order.core.start();
     const [res, schedule, sheets] = await Promise.all([
       fetch('/api/dashboard', { cache: 'no-store' }).catch(() => null),
       getJson('/api/tasks/schedule'),
@@ -87,46 +110,46 @@ export function useDashboard() {
     }
     const core = res?.ok ? await res.json().catch(() => null) : null;
     if (!core) {
-      setLoadFailed(true);
+      if (!load.isOld()) setLoadFailed(true);
       return null;
     }
+    const arrived = load.arrive();
+    if (arrived === 'again') return loadCore();
+    if (arrived === 'drop') return core;
 
     setLoadFailed(false);
-    update({
-      profile: core.profile,
-      myTasks: mergeDuplicateTasks(core.myTasks),
-      myMentees: core.mentees,
-      myMentors: core.mentors,
-      assignedTasks: mergeDuplicateTasks(core.assignedTasks),
-      allUsers: core.users,
-      pendingRequests: core.pendingRequests,
-      incomingRequests: core.incomingRequests,
-      ...(schedule ? { scheduledTasks: schedule.scheduledTasks || [] } : {}),
-      ...(sheets ? { sheets: sheets.sheets || [] } : {}),
-    });
+    update((now) => ({
+      // Someone else signed in since the last load: none of the other lists are theirs
+      ...(now.profile && now.profile.id !== core.profile.id ? EMPTY_DASHBOARD : {}),
+      ...fromServer(promotionSeen.current ? { ...core, profile: { ...core.profile, just_promoted: false } } : core, schedule, sheets),
+    }));
     setLoading(false);
     return core;
-  }, [router, update]);
+  }, [order, router, update]);
 
   const loadMenteeTasks = useCallback(
     async (hasMentees: boolean) => {
+      const load = order.mentees.start();
       const result = hasMentees ? await getJson('/api/tasks/mentees') : { tasks: [] };
-      if (result) update({ menteeAllTasks: result.tasks || [] });
+      if (result && load.arrive() === 'show') update({ menteeAllTasks: result.tasks || [] });
     },
-    [update]
+    [order, update]
   );
 
   const refresh = useCallback(async () => {
     const core = await loadCore();
     if (!core) return null;
 
+    const boardLoad = order.board.start();
     const [, board] = await Promise.all([
       loadMenteeTasks(core.mentees.length > 0),
       // Also hands out today's scheduled and sheet questions if nobody has visited yet
       getJson('/api/leaderboard/sync'),
     ]);
     if (board) {
-      update({ leaderboardData: board.stats || [], latestContests: board.latest_contests || {}, week: board.week || null });
+      if (boardLoad.arrive() === 'show') {
+        update({ leaderboardData: board.stats || [], latestContests: board.latest_contests || {}, week: board.week || null });
+      }
       if (board.rolled_out > 0) {
         const fresh = await loadCore();
         await loadMenteeTasks(core.mentees.length > 0);
@@ -134,7 +157,7 @@ export function useDashboard() {
       }
     }
     return core;
-  }, [loadCore, loadMenteeTasks, update]);
+  }, [loadCore, loadMenteeTasks, order, update]);
 
   // Before the first paint, so coming back never flashes the skeleton
   useIsomorphicLayoutEffect(() => {
@@ -219,7 +242,7 @@ export function useDashboard() {
     setTogglingTaskId(task.id);
     try {
       const { task: saved, streak } = await send('/api/tasks/self-check', 'POST', { taskId: task.id, completed });
-      update((now) => ({
+      change((now) => ({
         myTasks: now.myTasks.map((t) => (t.id === saved.id ? { ...t, ...saved } : t)),
         leaderboardData: now.leaderboardData.map((entry) =>
           streak && entry.user_id === now.profile?.id ? { ...entry, ...streak } : entry
@@ -275,37 +298,37 @@ export function useDashboard() {
 
   const changeSheet = async (sheet: SheetSchedule, action: 'pause' | 'resume' | 'cancel') => {
     if (action === 'cancel' && !confirm(`Stop CP-31 ${sheet.rating}? Questions already assigned stay with the students.`)) return;
-    setBusySheetId(sheet.id);
-    try {
-      await send('/api/sheets', 'PATCH', { id: sheet.id, action });
-      await refresh();
-      const done = { pause: 'Paused', resume: 'Resumed', cancel: 'Stopped' }[action];
-      toast.info(`Sheet ${done}`, `CP-31 ${sheet.rating} was ${done.toLowerCase()}.`);
-    } catch (e: any) {
-      toast.error('Could Not Update the Sheet', e.message);
-    }
-    setBusySheetId(null);
+    await whileChangingSheet(sheet.id, async () => {
+      try {
+        await send('/api/sheets', 'PATCH', { id: sheet.id, action });
+        await refresh();
+        const done = { pause: 'Paused', resume: 'Resumed', cancel: 'Stopped' }[action];
+        toast.info(`Sheet ${done}`, `CP-31 ${sheet.rating} was ${done.toLowerCase()}.`);
+      } catch (e: any) {
+        toast.error('Could Not Update the Sheet', e.message);
+      }
+    });
   };
 
-  const deleteScheduledTask = async (id: number) => {
-    setDeletingScheduledId(id);
-    try {
-      await send(`/api/tasks/schedule?id=${id}`, 'DELETE');
-      update((now) => ({ scheduledTasks: now.scheduledTasks.filter((t) => t.id !== id) }));
-      toast.info('Scheduled Task Cancelled', 'The scheduled question was cancelled.');
-    } catch (e: any) {
-      toast.error('Failed to Cancel', e.message);
-    }
-    setDeletingScheduledId(null);
-  };
+  const deleteScheduledTask = (id: number) =>
+    whileDeletingScheduled(id, async () => {
+      try {
+        await send(`/api/tasks/schedule?id=${id}`, 'DELETE');
+        change((now) => ({ scheduledTasks: now.scheduledTasks.filter((t) => t.id !== id) }));
+        toast.info('Scheduled Task Cancelled', 'The scheduled question was cancelled.');
+      } catch (e: any) {
+        toast.error('Failed to Cancel', e.message);
+      }
+    });
 
   const requestMentor = async (mentorId: string) => {
-    if (!data.profile) return false;
-    const { data: existing, error: lookupError } = await supabase
-      .from('mentorship_requests')
+    const { profile } = latest.current;
+    if (!profile) return false;
+    const requests = () => supabase.from('mentorship_requests');
+    const { data: existing, error: lookupError } = await requests()
       .select('id, status')
       .eq('mentor_id', mentorId)
-      .eq('mentee_id', data.profile.id)
+      .eq('mentee_id', profile.id)
       .maybeSingle();
 
     if (lookupError) {
@@ -317,15 +340,22 @@ export function useDashboard() {
       return false;
     }
     if (existing?.status === 'approved') {
-      toast.info('Already Connected', 'This mentor has already accepted your request.');
-      return false;
+      // They may have accepted since this page was loaded
+      if (!(await loadCore()) || latest.current.myMentors.some((mentor) => mentor.id === mentorId)) {
+        toast.info('Already Connected', 'This mentor has already accepted your request.');
+        return false;
+      }
+      // Left over from a mentorship that has ended. Students may delete it, but not reopen it
+      const { error } = await requests().delete().eq('id', existing.id);
+      if (error) {
+        toast.error('Failed to Send Request', error.message);
+        return false;
+      }
     }
 
-    const { error } = existing
-      ? await supabase.from('mentorship_requests').update({ status: 'pending' }).eq('id', existing.id)
-      : await supabase
-          .from('mentorship_requests')
-          .insert({ mentor_id: mentorId, mentee_id: data.profile.id, status: 'pending' });
+    const { error } = existing?.status === 'rejected'
+      ? await requests().update({ status: 'pending' }).eq('id', existing.id)
+      : await requests().insert({ mentor_id: mentorId, mentee_id: profile.id, status: 'pending' });
     if (error) {
       toast.error('Failed to Send Request', error.message);
       return false;
@@ -335,94 +365,118 @@ export function useDashboard() {
     return true;
   };
 
-  const acceptRequest = async (requestId: number, menteeId: string, menteeName: string) => {
-    if (!data.profile) return;
-    setBusyRequestId(requestId);
-    const { error } = await supabase
-      .from('mentorships')
-      .upsert(
-        { mentor_id: data.profile.id, mentee_id: menteeId },
-        { onConflict: 'mentor_id,mentee_id', ignoreDuplicates: true }
-      );
-    if (error) {
-      toast.error('Could Not Accept Request', error.message);
-    } else {
+  const acceptRequest = (requestId: number, menteeId: string, menteeName: string) =>
+    whileAnswering(requestId, async () => {
+      const { profile } = latest.current;
+      if (!profile) return;
+      const { error } = await supabase
+        .from('mentorships')
+        .upsert(
+          { mentor_id: profile.id, mentee_id: menteeId },
+          { onConflict: 'mentor_id,mentee_id', ignoreDuplicates: true }
+        );
+      if (error) {
+        toast.error('Could Not Accept Request', error.message);
+        return;
+      }
       const { error: statusError } = await supabase
         .from('mentorship_requests')
         .update({ status: 'approved' })
         .eq('id', requestId);
-      if (statusError) console.warn('Could not update request status:', statusError);
-      update((now) => ({ incomingRequests: now.incomingRequests.filter((r) => r.id !== requestId) }));
+      if (statusError) {
+        // The request stays in the list, and accepting it twice does no harm
+        await refresh();
+        toast.warning('Request Still Open', `${menteeName} is in your cohort, but the request could not be closed. Please press Accept again.`);
+        return;
+      }
+      change((now) => ({ incomingRequests: now.incomingRequests.filter((r) => r.id !== requestId) }));
       await refresh();
       toast.success('Mentee Accepted!', `${menteeName} is now in your cohort.`);
-    }
-    setBusyRequestId(null);
-  };
+    });
 
   const declineRequest = async (requestId: number, menteeName: string) => {
     if (!confirm(`Are you sure you want to decline ${menteeName}'s mentorship request?`)) return;
-    setBusyRequestId(requestId);
-    const { error } = await supabase.from('mentorship_requests').update({ status: 'rejected' }).eq('id', requestId);
-    if (error) {
-      toast.error('Could Not Decline Request', error.message);
-    } else {
-      update((now) => ({ incomingRequests: now.incomingRequests.filter((r) => r.id !== requestId) }));
-      toast.info('Request Declined', `Mentorship request from ${menteeName} was declined.`);
-    }
-    setBusyRequestId(null);
+    await whileAnswering(requestId, async () => {
+      const { error } = await supabase.from('mentorship_requests').update({ status: 'rejected' }).eq('id', requestId);
+      if (error) {
+        toast.error('Could Not Decline Request', error.message);
+      } else {
+        change((now) => ({ incomingRequests: now.incomingRequests.filter((r) => r.id !== requestId) }));
+        toast.info('Request Declined', `Mentorship request from ${menteeName} was declined.`);
+      }
+    });
   };
 
   const cancelMyRequest = async (requestId: number) => {
     if (!confirm('Are you sure you want to cancel this mentorship request?')) return;
-    setBusyRequestId(requestId);
-    const { error } = await supabase.from('mentorship_requests').delete().eq('id', requestId);
-    if (error) {
-      toast.error('Could Not Cancel Request', error.message);
-    } else {
-      update((now) => ({ pendingRequests: now.pendingRequests.filter((r) => r.id !== requestId) }));
-      toast.info('Request Cancelled', 'Mentorship request was successfully cancelled.');
-    }
-    setBusyRequestId(null);
+    await whileAnswering(requestId, async () => {
+      const { error } = await supabase.from('mentorship_requests').delete().eq('id', requestId);
+      if (error) {
+        toast.error('Could Not Cancel Request', error.message);
+      } else {
+        change((now) => ({ pendingRequests: now.pendingRequests.filter((r) => r.id !== requestId) }));
+        toast.info('Request Cancelled', 'Mentorship request was successfully cancelled.');
+      }
+    });
   };
 
   const removeMentee = async (menteeId: string, menteeName: string) => {
-    if (!data.profile) return;
     if (!confirm(`Are you sure you want to remove ${menteeName} from your cohort? This will delete the mentorship link.`)) return;
+    await whileRemovingMentee(menteeId, async () => {
+      const { profile } = latest.current;
+      if (!profile) return;
+      const { data: deleted, error } = await supabase
+        .from('mentorships')
+        .delete()
+        .eq('mentor_id', profile.id)
+        .eq('mentee_id', menteeId)
+        .select();
+      if (error || !deleted?.length) {
+        toast.error('Failed to Remove Mentee', error?.message || 'The database refused the change.');
+        return;
+      }
 
-    const { data: deleted, error } = await supabase
-      .from('mentorships')
-      .delete()
-      .eq('mentor_id', data.profile.id)
-      .eq('mentee_id', menteeId)
-      .select();
-    if (error || !deleted?.length) {
-      toast.error('Failed to Remove Mentee', error?.message || 'The database refused the change.');
-      return;
-    }
+      // Lets the student send a new request later. If it fails, requestMentor clears it then
+      await supabase.from('mentorship_requests').delete().eq('mentor_id', profile.id).eq('mentee_id', menteeId);
 
-    // Lets the student send a new request later
-    await supabase.from('mentorship_requests').delete().eq('mentor_id', data.profile.id).eq('mentee_id', menteeId);
-
-    update((now) => ({ myMentees: now.myMentees.filter((m) => m.id !== menteeId) }));
-    refresh();
-    toast.success('Mentee Removed', `${menteeName} was removed from your cohort.`);
+      change((now) => ({ myMentees: now.myMentees.filter((m) => m.id !== menteeId) }));
+      refresh();
+      toast.success('Mentee Removed', `${menteeName} was removed from your cohort.`);
+    });
   };
 
-  const setAccepting = async (accepting: boolean) => {
+  const showAccepting = (accepting: boolean) =>
+    change((now) => ({ profile: now.profile && { ...now.profile, accepting_mentees: accepting } }));
+  const [saveAccepting] = useState(() =>
+    createSwitchSaver<boolean>(
+      async (accepting) => {
+        const { profile } = latest.current;
+        if (!profile) return null;
+        const { error } = await supabase.from('users').update({ accepting_mentees: accepting }).eq('id', profile.id);
+        // A load may have read the row while this was being saved
+        order.core.changed();
+        return error?.message ?? null;
+      },
+      (stored, message) => {
+        showAccepting(stored);
+        toast.error('Could Not Save', message);
+      }
+    )
+  );
+  const setAccepting = (accepting: boolean) => {
     const { profile } = latest.current;
     if (!profile) return;
-    update({ profile: { ...profile, accepting_mentees: accepting } });
-    const { error } = await supabase.from('users').update({ accepting_mentees: accepting }).eq('id', profile.id);
-    if (error) {
-      update((now) => ({ profile: now.profile && { ...now.profile, accepting_mentees: !accepting } }));
-      toast.error('Could Not Save', error.message);
-    }
+    showAccepting(accepting);
+    saveAccepting(accepting, profile.accepting_mentees !== false);
   };
 
   const acknowledgePromotion = async () => {
-    if (!data.profile) return;
-    update({ profile: { ...data.profile, just_promoted: false } });
-    await supabase.from('users').update({ just_promoted: false }).eq('id', data.profile.id);
+    const { profile } = latest.current;
+    if (!profile) return;
+    promotionSeen.current = true;
+    change((now) => ({ profile: now.profile && { ...now.profile, just_promoted: false } }));
+    const { error } = await supabase.from('users').update({ just_promoted: false }).eq('id', profile.id);
+    if (error) console.warn('The promotion message will show once more on the next visit:', error.message);
   };
 
   return {
@@ -432,9 +486,9 @@ export function useDashboard() {
     syncing,
     showConfetti,
     togglingTaskId,
-    deletingScheduledId,
-    busyRequestId,
-    busySheetId,
+    deletingScheduledIds,
+    busyRequestIds,
+    busySheetIds,
     refresh,
     verify,
     toggleSelfCheck,

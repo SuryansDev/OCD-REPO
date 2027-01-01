@@ -7,9 +7,11 @@ import Link from 'next/link';
 import { Code2, LogOut, LayoutDashboard, Shield, User, CalendarDays } from 'lucide-react';
 import type { UserRole } from '@/lib/types';
 import DarkModeToggle from '@/components/DarkModeToggle';
+import { toast } from '@/components/Toast';
 import SlidingPill from '@/components/motion/SlidingPill';
 import { clearDashboardCache } from '@/lib/dashboardCache';
 import { getPageCache, setPageCache } from '@/lib/pageCache';
+import { signedInUserId } from '@/lib/signedInUser';
 
 interface Viewer {
   fullName: string;
@@ -32,6 +34,24 @@ export default function Navbar({ fullName, role }: Partial<Viewer>) {
     if (fullName) setPageCache<Viewer>('viewer', { fullName, role: role || 'user' });
   }, [fullName, role]);
 
+  // This page belongs to whoever opened it. Another tab, or the browser's Back button after
+  // someone else signed in, can leave it on screen for the next person.
+  useEffect(() => {
+    const openedBy = signedInUserId();
+    if (!openedBy) return;
+    const check = () => {
+      if (document.visibilityState === 'hidden' || signedInUserId() === openedBy) return;
+      document.body.style.visibility = 'hidden';
+      window.location.reload();
+    };
+    document.addEventListener('visibilitychange', check);
+    window.addEventListener('pageshow', check);
+    return () => {
+      document.removeEventListener('visibilitychange', check);
+      window.removeEventListener('pageshow', check);
+    };
+  }, []);
+
   // The clicked tab lights up at once. When the page change ends, wherever it led, the real address decides.
   const [target, setTarget] = useState<string | null>(null);
   const [changingPage, startPageChange] = useTransition();
@@ -45,9 +65,12 @@ export default function Navbar({ fullName, role }: Partial<Viewer>) {
   };
 
   const handleLogout = async () => {
-    clearDashboardCache();
-    await supabase.auth.signOut();
-    // Again, for anything that was still loading
+    const { error } = await supabase.auth.signOut();
+    if (error && signedInUserId()) {
+      // Without a connection the session stays, and the next person would be in this account
+      toast.error('You Are Still Signed In', 'The server could not be reached. Please try again.');
+      return;
+    }
     clearDashboardCache();
     router.push('/login');
   };

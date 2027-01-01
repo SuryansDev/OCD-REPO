@@ -17,6 +17,19 @@ export interface SubmissionFeed {
   submissions: JudgeSubmission[];
 }
 
+/** For a caller that cannot wait as long as usual. Nothing is asked after the deadline (milliseconds, as Date.now()). */
+export interface JudgeLimits {
+  attempts?: number;
+  deadline?: number;
+}
+
+/** The time a request has left, asked when it is its turn: waiting in the queue can take longer than the deadline. */
+function timeLeft(timeoutMs: number, deadline: number): number {
+  const left = Math.min(timeoutMs, deadline - Date.now());
+  if (left <= 0) throw new Error('The deadline is over');
+  return left;
+}
+
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // ─── Codeforces ─────────────────────────────────────────────
@@ -25,14 +38,15 @@ export async function fetchCodeforcesPage(
   handle: string,
   from: number,
   count: number,
-  { attempts = 3, timeoutMs = 10_000 } = {}
+  { attempts = 3, timeoutMs = 10_000, deadline = Infinity }: JudgeLimits & { timeoutMs?: number } = {}
 ): Promise<{ status: SolveStatus; rows: any[] }> {
   const url = `https://codeforces.com/api/user.status?handle=${encodeURIComponent(handle)}&from=${from}&count=${count}`;
   for (let attempt = 0; attempt < attempts; attempt++) {
     if (attempt > 0) await pause(500 * attempt);
+    if (Date.now() >= deadline) break;
     try {
       const res = await scheduleCFCall(() =>
-        fetchWithTimeout(url, { headers: DEFAULT_HEADERS, cache: 'no-store' }, timeoutMs)
+        fetchWithTimeout(url, { headers: DEFAULT_HEADERS, cache: 'no-store' }, timeLeft(timeoutMs, deadline))
       );
       const data = await res.json().catch(() => null);
       const comment = String(data?.comment || '').toLowerCase();
@@ -96,10 +110,11 @@ export async function fetchCodeforcesSubmissions(
       if (sub) submissions.push(sub);
     });
     const oldest = submissions[submissions.length - 1];
-    if (rows.length < count || (oldest && enough(oldest))) break;
+    if (rows.length < count || (oldest && enough(oldest))) return { status: 'ok', submissions };
     from += count;
   }
-  return { status: 'ok', submissions };
+  // There is more than was read, so nobody may take a submission that is not here for missing
+  return { status: 'unavailable', submissions };
 }
 
 // ─── AtCoder ────────────────────────────────────────────────
@@ -126,7 +141,7 @@ export function toAtCoderSubmission(row: any): JudgeSubmission | null {
 export async function fetchAtCoderSubmissions(
   rawHandle: string,
   fromSecond: number,
-  { until = Infinity, timeoutMs = 10_000 } = {}
+  { until = Infinity, timeoutMs = 10_000, deadline = Infinity } = {}
 ): Promise<SubmissionFeed> {
   const handle = cleanAtCoderHandle(rawHandle);
   const byId = new Map<string, JudgeSubmission>();
@@ -135,13 +150,14 @@ export async function fetchAtCoderSubmissions(
 
   let from = Math.max(0, Math.floor(fromSecond));
   for (let page = 0; page < ATCODER_MAX_PAGES; page++) {
+    if (Date.now() >= deadline) return feed('unavailable');
     let rows: any;
     try {
       const res = await scheduleAtCoderCall(() =>
         fetchWithTimeout(
           `${ATCODER_API}?user=${encodeURIComponent(handle)}&from_second=${from}`,
           { headers: DEFAULT_HEADERS, cache: 'no-store' },
-          timeoutMs
+          timeLeft(timeoutMs, deadline)
         )
       );
       rows = res.ok ? await res.json() : null;
@@ -155,9 +171,10 @@ export async function fetchAtCoderSubmissions(
       if (sub && String(row.user_id).toLowerCase() === handle.toLowerCase()) byId.set(sub.submissionId, sub);
     });
     const last = Number(rows[rows.length - 1]?.epoch_second);
-    if (rows.length < ATCODER_PAGE_SIZE || !(last < until) || last <= from) break;
+    if (rows.length < ATCODER_PAGE_SIZE || !(last < until) || last <= from) return feed('ok');
     // The same second again: the page may have ended in the middle of it
     from = last;
   }
-  return feed('ok');
+  // As above: there is more
+  return feed('unavailable');
 }

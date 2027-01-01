@@ -1,6 +1,6 @@
 import { cleanCodeforcesHandle, cleanLeetCodeHandle } from './handles';
 import { atCoderTask, type JudgeSubmission } from './judge';
-import { fetchAtCoderSubmissions, fetchCodeforcesPage, type SolveStatus } from './judgeFeed';
+import { fetchAtCoderSubmissions, fetchCodeforcesPage, type JudgeLimits, type SolveStatus } from './judgeFeed';
 import { DEFAULT_HEADERS, fetchWithTimeout } from './platformFetch';
 
 export type { SolveStatus };
@@ -65,6 +65,16 @@ export function leetCodeSolveIndex(submissions: any): SolveIndex | undefined {
   return index;
 }
 
+/**
+ * LeetCode's answer about somebody who does not exist or hides their profile. It reports its own
+ * trouble in the same way, with no user and a list of errors: that says nothing about the student.
+ */
+export function isUnknownLeetCodeUser(answer: any): boolean {
+  if (!answer?.data || answer.data.matchedUser) return false;
+  const errors = Array.isArray(answer.errors) ? answer.errors : [];
+  return errors.length === 0 || errors.some((e: any) => /not exist|not found|private/i.test(String(e?.message || '')));
+}
+
 const CF_PAGE_SIZE = 1000;
 const CF_MAX_PAGES = 10;
 
@@ -72,14 +82,14 @@ const CF_MAX_PAGES = 10;
  * Reads submissions newest first and stops as soon as every wanted problem has
  * been seen, so a student who syncs late is still credited.
  */
-export async function fetchCodeforcesSolves(rawHandle: string, wantedIds: string[]): Promise<SolveResult> {
+export async function fetchCodeforcesSolves(rawHandle: string, wantedIds: string[], limits: JudgeLimits = {}): Promise<SolveResult> {
   const handle = cleanCodeforcesHandle(rawHandle);
   const solves = createSolveIndex();
   if (!handle) return { status: 'not_found', solves };
   const wanted = wantedIds.map(normalizeCodeforcesId);
 
   for (let page = 0; page < CF_MAX_PAGES; page++) {
-    const { status, rows } = await fetchCodeforcesPage(handle, page * CF_PAGE_SIZE + 1, CF_PAGE_SIZE);
+    const { status, rows } = await fetchCodeforcesPage(handle, page * CF_PAGE_SIZE + 1, CF_PAGE_SIZE, limits);
     // Keep whatever earlier pages found, but report that the check is incomplete.
     if (status !== 'ok') return { status, solves };
 
@@ -112,14 +122,15 @@ export function judgeSolveIndex(submissions: JudgeSubmission[]): SolveIndex {
 export async function fetchAtCoderSolves(
   rawHandle: string,
   wantedIds: string[],
-  since: number
+  since: number,
+  { deadline }: JudgeLimits = {}
 ): Promise<SolveResult & { submissions: JudgeSubmission[] }> {
-  const recent = await fetchAtCoderSubmissions(rawHandle, since);
+  const recent = await fetchAtCoderSubmissions(rawHandle, since, { deadline });
   const solves = judgeSolveIndex(recent.submissions);
   const result = { status: recent.status, submissions: recent.submissions, solves };
   if (recent.status !== 'ok' || wantedIds.every((id) => solves.byId.has(atCoderTask(id)))) return result;
 
-  const older = await fetchAtCoderSubmissions(rawHandle, 0, { until: since });
+  const older = await fetchAtCoderSubmissions(rawHandle, 0, { until: since, deadline });
   return { ...result, status: older.status, solves: judgeSolveIndex([...older.submissions, ...recent.submissions]) };
 }
 
@@ -128,7 +139,7 @@ export async function fetchAtCoderSolves(
  * is asked for. That is why tasks are also verified when the dashboard opens
  * and during the daily sync, not just when the student presses the button.
  */
-export async function fetchLeetCodeSolves(rawHandle: string): Promise<SolveResult> {
+export async function fetchLeetCodeSolves(rawHandle: string, { deadline = Infinity }: JudgeLimits = {}): Promise<SolveResult> {
   const username = cleanLeetCodeHandle(rawHandle);
   const empty = createSolveIndex();
   if (!username) return { status: 'not_found', solves: empty };
@@ -150,10 +161,10 @@ export async function fetchLeetCodeSolves(rawHandle: string): Promise<SolveResul
         }),
         cache: 'no-store',
       },
-      8000
+      Math.min(8000, deadline - Date.now())
     );
     const data = res.ok ? await res.json().catch(() => null) : null;
-    if (!data?.data) return { status: 'unavailable', solves: empty };
+    if (!data?.data || (!data.data.matchedUser && !isUnknownLeetCodeUser(data))) return { status: 'unavailable', solves: empty };
 
     const solves = data.data.matchedUser ? leetCodeSolveIndex(data.data.recentAcSubmissionList) : undefined;
     return solves ? { status: 'ok', solves } : { status: 'not_found', solves: empty };

@@ -36,7 +36,7 @@ export default function AlumniView({ profile, menteeCount, assignedCount }: {
             </div>
             <div className="bg-white/80 dark:bg-surface-900/80 backdrop-blur-sm p-6 rounded-2xl border border-emerald-100 dark:border-emerald-900/50 shadow-xl shadow-emerald-900/5">
               <div className="text-4xl font-black text-emerald-600 dark:text-emerald-400 mb-2">{assignedCount}</div>
-              <div className="text-sm font-bold text-surface-500 dark:text-surface-400 uppercase tracking-wider">Tasks Assigned</div>
+              <div className="text-sm font-bold text-surface-500 dark:text-surface-400 uppercase tracking-wider">Tasks Assigned, Last 6 Months</div>
             </div>
           </div>
         </main>

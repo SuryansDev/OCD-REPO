@@ -1,6 +1,8 @@
 -- ============================================================
 -- OCD (Open Code Developers) — Supabase Database Schema V2
 -- ============================================================
+-- For a new project only. On its own this is NOT safe to use: students could make
+-- themselves admins. Run the other files of the README, and security_hardening.sql last.
 
 -- ────────────────────────────────────────────────────────────
 -- 1. USERS TABLE
@@ -146,7 +148,7 @@ BEGIN
   )
   VALUES (
     NEW.id,
-    COALESCE(NEW.raw_user_meta_data ->> 'role', 'user'),
+    'user', -- Never what the browser sends: anybody could sign up as an admin
     'pending', -- All new users are pending by default
     COALESCE(
       NEW.raw_user_meta_data ->> 'full_name',

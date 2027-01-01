@@ -11,6 +11,12 @@
 --      email, phone and roll number. Approved members still see them in the app.
 --   3. Anyone could rewrite ratings and streaks, mark their own tasks as solved,
 --      schedule questions for a whole year, or add any student as their mentee.
+--   4. An approved student could change their own year, roll number, name and
+--      branch, and so get into the contests and rankings of another year.
+--   5. Accounts that are waiting or deactivated could still ask for mentors,
+--      accept mentees and read the tasks of their mentees.
+--
+-- supabase/check_security.sql shows whether all of this is in place.
 --
 -- NOTE: it first removes EVERY existing policy on the six tables below, because
 -- a single forgotten permissive policy would keep a hole open. If you added your
@@ -53,6 +59,18 @@ AS $$
   SELECT EXISTS (SELECT 1 FROM public.users WHERE id = auth.uid() AND role = 'admin');
 $$;
 
+-- Not waiting for approval and not deactivated. Admins need no approval.
+CREATE OR REPLACE FUNCTION public.is_active_member(p_id UUID)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER SET search_path = public
+AS $$
+  SELECT EXISTS (SELECT 1 FROM public.users WHERE id = p_id AND (approval_status = 'approved' OR role = 'admin'));
+$$;
+REVOKE ALL ON FUNCTION public.is_active_member(UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.is_active_member(UUID) TO authenticated, service_role;
+
 -- ── 1. USERS: own row and admins only ───────────────────────
 -- Everything that shows other people goes through the server, which only
 -- answers approved members.
@@ -85,6 +103,14 @@ BEGIN
     NEW.approval_status := OLD.approval_status;
     NEW.email := OLD.email;
     NEW.created_at := OLD.created_at;
+    -- An admin has checked these. What is still empty can be filled in once:
+    -- somebody can be approved before they have finished their profile.
+    IF OLD.approval_status <> 'pending' THEN
+      NEW.full_name := COALESCE(NULLIF(btrim(OLD.full_name), ''), NEW.full_name);
+      NEW.year := COALESCE(NULLIF(btrim(OLD.year), ''), NEW.year);
+      NEW.branch := COALESCE(NULLIF(btrim(OLD.branch), ''), NEW.branch);
+      NEW.roll_number := COALESCE(NULLIF(btrim(OLD.roll_number), ''), NEW.roll_number);
+    END IF;
   END IF;
   RETURN NEW;
 END;
@@ -134,9 +160,12 @@ CREATE POLICY "Admins can manage all stats" ON public.user_stats FOR ALL    TO a
 
 -- ── 3. TASKS: read your own; the server creates and completes ─
 CREATE POLICY "Students can view own tasks"     ON public.tasks FOR SELECT TO authenticated USING (assigned_to = auth.uid());
-CREATE POLICY "Mentors can view assigned tasks" ON public.tasks FOR SELECT TO authenticated USING (assigned_by = auth.uid());
+CREATE POLICY "Mentors can view assigned tasks" ON public.tasks FOR SELECT TO authenticated USING (
+  assigned_by = auth.uid() AND public.is_active_member(auth.uid())
+);
 CREATE POLICY "Mentors can view mentee tasks"   ON public.tasks FOR SELECT TO authenticated USING (
-  EXISTS (SELECT 1 FROM public.mentorships m WHERE m.mentor_id = auth.uid() AND m.mentee_id = tasks.assigned_to)
+  public.is_active_member(auth.uid())
+  AND EXISTS (SELECT 1 FROM public.mentorships m WHERE m.mentor_id = auth.uid() AND m.mentee_id = tasks.assigned_to)
 );
 CREATE POLICY "Admins can view all tasks"       ON public.tasks FOR SELECT TO authenticated USING (public.is_admin());
 
@@ -153,6 +182,9 @@ CREATE POLICY "Mentors can accept requested mentorships" ON public.mentorships F
     public.is_admin()
     OR (
       mentor_id = auth.uid()
+      AND mentee_id <> auth.uid()
+      AND public.is_active_member(mentor_id)
+      AND public.is_active_member(mentee_id)
       AND EXISTS (
         SELECT 1 FROM public.mentorship_requests r
         WHERE r.mentor_id = auth.uid() AND r.mentee_id = mentorships.mentee_id AND r.status IN ('pending', 'approved')
@@ -166,11 +198,18 @@ CREATE POLICY "Mentors can remove own mentorships" ON public.mentorships FOR DEL
 CREATE POLICY "Members can view own requests" ON public.mentorship_requests FOR SELECT TO authenticated
   USING (mentor_id = auth.uid() OR mentee_id = auth.uid() OR public.is_admin());
 CREATE POLICY "Students can create requests" ON public.mentorship_requests FOR INSERT TO authenticated
-  WITH CHECK (mentee_id = auth.uid() AND status = 'pending');
+  WITH CHECK (
+    mentee_id = auth.uid() AND mentor_id <> auth.uid() AND status = 'pending'
+    AND public.is_active_member(mentee_id) AND public.is_active_member(mentor_id)
+  );
 CREATE POLICY "Mentors can answer requests" ON public.mentorship_requests FOR UPDATE TO authenticated
-  USING (mentor_id = auth.uid() OR public.is_admin()) WITH CHECK (mentor_id = auth.uid() OR public.is_admin());
+  USING ((mentor_id = auth.uid() AND public.is_active_member(mentor_id)) OR public.is_admin())
+  WITH CHECK (mentor_id = auth.uid() OR public.is_admin());
 CREATE POLICY "Students can resubmit rejected requests" ON public.mentorship_requests FOR UPDATE TO authenticated
-  USING (mentee_id = auth.uid() AND status = 'rejected') WITH CHECK (mentee_id = auth.uid() AND status = 'pending');
+  USING (mentee_id = auth.uid() AND status = 'rejected') WITH CHECK (
+    mentee_id = auth.uid() AND status = 'pending'
+    AND public.is_active_member(mentee_id) AND public.is_active_member(mentor_id)
+  );
 CREATE POLICY "Members can delete own requests" ON public.mentorship_requests FOR DELETE TO authenticated
   USING (mentor_id = auth.uid() OR mentee_id = auth.uid() OR public.is_admin());
 

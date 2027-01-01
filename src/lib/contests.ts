@@ -32,17 +32,8 @@ async function fetchWithTimeout(
   init: RequestInit = {},
   timeoutMs = REQUEST_TIMEOUT_MS
 ): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(url, {
-      ...init,
-      signal: controller.signal,
-      cache: 'no-store',
-    });
-  } finally {
-    clearTimeout(timer);
-  }
+  // Also ends a body that never arrives, which is read after this returns
+  return fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs), cache: 'no-store' });
 }
 
 function decodeHtmlEntities(input: string): string {
@@ -63,11 +54,11 @@ function decodeHtmlEntities(input: string): string {
     })
     .replace(/&#(\d+);/g, (_, dec) => {
       const code = Number.parseInt(dec, 10);
-      return Number.isFinite(code) ? String.fromCharCode(code) : _;
+      return code <= 0x10ffff ? String.fromCodePoint(code) : _;
     })
     .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
       const code = Number.parseInt(hex, 16);
-      return Number.isFinite(code) ? String.fromCharCode(code) : _;
+      return code <= 0x10ffff ? String.fromCodePoint(code) : _;
     });
 }
 
@@ -574,7 +565,8 @@ async function fetchAllUpcomingContestsUncached(): Promise<ContestsApiResponse> 
     if (a.phase !== b.phase) {
       return a.phase === 'live' ? -1 : 1;
     }
-    return new Date(a.startTime).getTime() - new Date(b.startTime).getTime();
+    const key = a.phase === 'live' ? 'endTime' : 'startTime';
+    return new Date(a[key]).getTime() - new Date(b[key]).getTime();
   });
 
   const payload: ContestsApiResponse = {

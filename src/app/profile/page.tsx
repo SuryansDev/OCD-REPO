@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { AlertCircle, ArrowLeft } from 'lucide-react';
+import { AlertCircle, ArrowLeft, RefreshCw } from 'lucide-react';
 import { useEntrance } from '@/components/motion/useEntrance';
 import Navbar from '@/components/Navbar';
 import ContestShowcase from '@/components/profile/ContestShowcase';
@@ -19,12 +19,14 @@ import { getRatings } from '@/components/profile/ui/tier';
 import { useSpotlight } from '@/components/profile/ui/useSpotlight';
 import { tierColor } from '@/components/profile/rating/scale';
 import { toast } from '@/components/Toast';
+import { editsAfterSave, isHandleEdited, mergeProfile } from '@/components/profile/profileState';
 import { clearDashboardCache, getDashboardCache, updateCachedProfile } from '@/lib/dashboardCache';
 import { cleanAtCoderHandle, cleanCodeforcesHandle, cleanLeetCodeHandle } from '@/lib/handles';
 import { hasAtCoderField } from '@/lib/judge';
 import { getPageCache, setPageCache } from '@/lib/pageCache';
 import { getProfileTodayIST, type ProfileAnalyticsPayload } from '@/lib/profileAnalytics';
 import { getLeaderboardTier, useRatingColorPreference } from '@/lib/ratingColors';
+import { checkSignedIn } from '@/lib/signedInUser';
 import { createClient } from '@/lib/supabase/client';
 import type { UserProfile } from '@/lib/types';
 
@@ -66,6 +68,7 @@ function ProfileContent({ targetUserId }: { targetUserId: string | null }) {
   const [analyticsLoading, setAnalyticsLoading] = useState(true);
   const [refreshingStats, setRefreshingStats] = useState(false);
   const [analyticsError, setAnalyticsError] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
@@ -78,7 +81,7 @@ function ProfileContent({ targetUserId }: { targetUserId: string | null }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const supabase = useMemo(() => createClient(), []);
-  const todayIST = useMemo(() => getProfileTodayIST(), []);
+  const todayIST = getProfileTodayIST();
 
   const loading = !profile || !currentUser;
   const isOwnProfile = profile && currentUser ? currentUser.id === profile.id : !targetUserId;
@@ -119,8 +122,8 @@ function ProfileContent({ targetUserId }: { targetUserId: string | null }) {
   // ── Data ──
   const latestRequest = useRef(0);
 
-  /** Returns whether it worked. An older answer never replaces a newer one. */
-  const fetchAnalytics = useCallback(async (profileId: string, forceRefresh = false): Promise<boolean> => {
+  /** An older answer never replaces a newer one: then it is `replaced`, and the newer one says how it went. */
+  const fetchAnalytics = useCallback(async (profileId: string, forceRefresh = false): Promise<'ok' | 'failed' | 'replaced'> => {
     const request = ++latestRequest.current;
     const isLatest = () => request === latestRequest.current;
     if (forceRefresh) setRefreshingStats(true);
@@ -134,13 +137,15 @@ function ProfileContent({ targetUserId }: { targetUserId: string | null }) {
       );
       const data = await res.json().catch(() => null);
       if (!res.ok || !data) throw new Error(data?.error || 'Could not load profile analytics.');
-      if (!isLatest()) return true;
+      if (!isLatest()) return 'replaced';
       setAnalytics((now) => keepUnchanged(now, data));
-      if (data.targetUser) setProfile(data.targetUser);
-      return true;
+      if (data.targetUser) setProfile((now) => mergeProfile(now, data.targetUser));
+      return 'ok';
     } catch (err: any) {
-      if (isLatest()) setAnalyticsError(err?.message || 'Failed to load coding analytics.');
-      return false;
+      if (!isLatest()) return 'replaced';
+      // A TypeError is the browser's own text for "no connection"
+      setAnalyticsError(err instanceof TypeError || !err?.message ? 'Could not reach the server. Please try again.' : err.message);
+      return 'failed';
     } finally {
       if (isLatest()) {
         setAnalyticsLoading(false);
@@ -162,16 +167,16 @@ function ProfileContent({ targetUserId }: { targetUserId: string | null }) {
     }
 
     (async () => {
-      const { data: { user } } = await supabase.auth.getUser();
+      const userId = await checkSignedIn(supabase.auth);
       if (left) return;
-      if (!user) {
+      if (!userId) {
         clearDashboardCache();
         router.push('/login');
         return;
       }
 
       const shown = cached.viewer || getDashboardCache()?.profile;
-      if (shown && shown.id !== user.id) {
+      if (shown && shown.id !== userId) {
         // Someone else signed in since: drop everything the last person saw
         clearDashboardCache();
         setCurrentUser(null);
@@ -179,12 +184,12 @@ function ProfileContent({ targetUserId }: { targetUserId: string | null }) {
         setAnalytics(null);
       }
 
-      const isOther = Boolean(targetUserId && targetUserId !== user.id);
-      const statsLoaded = fetchAnalytics(targetUserId || user.id);
+      const isOther = Boolean(targetUserId && targetUserId !== userId);
+      const statsLoaded = fetchAnalytics(targetUserId || userId);
 
       // Other people's profiles come from the server, because the database only lets me read my own row
-      const [{ data: me }, other] = await Promise.all([
-        supabase.from('users').select('*').eq('id', user.id).single(),
+      const [{ data: me, error: meError }, other] = await Promise.all([
+        supabase.from('users').select('*').eq('id', userId).single(),
         isOther
           ? fetch(`/api/users/profile?id=${encodeURIComponent(targetUserId!)}`, { cache: 'no-store' })
               .then((r) => (r.ok ? r.json() : null))
@@ -194,18 +199,21 @@ function ProfileContent({ targetUserId }: { targetUserId: string | null }) {
       if (left) return;
 
       if (!me) {
-        router.push('/login');
+        // Only a missing row means that the account is not set up yet
+        if (meError?.code === 'PGRST116') router.push('/login');
+        else setLoadFailed(true);
         return;
       }
       setCurrentUser(me);
-      setPageCache(VIEWER_KEY, me);
+      setPageCache(VIEWER_KEY, me, me.id);
 
       if (isOther && !other?.user) {
         toast.error('Profile Not Found', 'This profile could not be loaded, so you are seeing your own.');
         router.replace('/profile');
         return;
       }
-      setProfile(isOther ? other.user : me);
+      const shownNow: UserProfile = isOther ? other.user : me;
+      setProfile((now) => mergeProfile(now, shownNow));
       await statsLoaded;
     })();
 
@@ -216,27 +224,32 @@ function ProfileContent({ targetUserId }: { targetUserId: string | null }) {
 
   // Remember it for the next visit
   useEffect(() => {
-    if (!profile || (targetUserId && profile.id !== targetUserId)) return;
-    setPageCache<CachedProfile>(profileKey(profile.id), {
-      profile,
-      analytics: analytics?.targetUser.id === profile.id ? analytics : null,
-    });
-  }, [profile, analytics, targetUserId]);
+    if (!profile || !currentUser || (targetUserId && profile.id !== targetUserId)) return;
+    setPageCache<CachedProfile>(
+      profileKey(profile.id),
+      { profile, analytics: analytics?.targetUser.id === profile.id ? analytics : null },
+      currentUser.id
+    );
+  }, [profile, analytics, currentUser, targetUserId]);
 
   const handleRefreshAnalytics = async () => {
     if (!profile || refreshingStats) return;
     setRefreshingStats(true);
 
+    let ranked = true;
     if (canEdit) {
-      await fetch('/api/leaderboard/sync', {
+      ranked = await fetch('/api/leaderboard/sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ userId: profile.id }),
-      }).catch(() => null);
+      }).then((res) => res.ok, () => false);
     }
-    if (await fetchAnalytics(profile.id, true)) {
+    const outcome = await fetchAnalytics(profile.id, true);
+    if (outcome === 'ok' && ranked) {
       toast.success('Stats Refreshed', 'Contest ratings, solved counts, and streak metrics are up to date.');
-    } else {
+    } else if (outcome === 'ok') {
+      toast.warning('Stats Refreshed', 'The numbers on this page are up to date, but the leaderboard could not be updated. Please try again later.');
+    } else if (outcome === 'failed') {
       toast.error('Refresh Failed', 'Could not refresh live stats.');
     }
   };
@@ -252,14 +265,18 @@ function ProfileContent({ targetUserId }: { targetUserId: string | null }) {
   const hasChanges = Boolean(
     profile &&
       canEdit &&
-      ((cleanLeetCodeHandle(fields.lc) || '') !== (cleanLeetCodeHandle(profile.lc_handle) || '') ||
-        (cleanCodeforcesHandle(fields.cf) || '') !== (cleanCodeforcesHandle(profile.cf_handle) || '') ||
-        cleanAtCoderHandle(fields.at) !== cleanAtCoderHandle(profile.atcoder_handle) ||
+      (isHandleEdited(fields.lc, profile.lc_handle, cleanLeetCodeHandle) ||
+        isHandleEdited(fields.cf, profile.cf_handle, cleanCodeforcesHandle) ||
+        isHandleEdited(fields.at, profile.atcoder_handle, cleanAtCoderHandle) ||
         fields.contact.trim() !== (profile.contact_number || ''))
   );
 
+  const savedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(savedTimer.current), []);
+
   const handleSave = async () => {
-    if (!profile || !canEdit) return;
+    if (!profile || !canEdit || saving) return;
+    clearTimeout(savedTimer.current);
     setSaving(true);
     setSaveSuccess(false);
     setSaveError(null);
@@ -276,7 +293,14 @@ function ProfileContent({ targetUserId }: { targetUserId: string | null }) {
       const res = await fetch('/api/users/profile', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: profile.id, ...saved }),
+        // What was typed goes as it is: the server refuses a link without a handle, which would only look empty here
+        body: JSON.stringify({
+          userId: profile.id,
+          ...saved,
+          ...(edits.lc !== undefined && { lc_handle: fields.lc.trim() }),
+          ...(edits.cf !== undefined && { cf_handle: fields.cf.trim() }),
+          ...(edits.at !== undefined && 'atcoder_handle' in saved && { atcoder_handle: fields.at.trim() }),
+        }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.success) throw new Error(data?.error || 'Failed to save changes. Please try again.');
@@ -289,12 +313,15 @@ function ProfileContent({ targetUserId }: { targetUserId: string | null }) {
           : `Successfully updated ${profile.full_name}'s profile handles.`
       );
       setProfile((now) => (now ? { ...now, ...saved } : now));
-      setEdits({});
+      setEdits((now) => editsAfterSave(now, fields));
       if (isOwnProfile) updateCachedProfile(saved);
-      await fetchAnalytics(profile.id, true);
-      setTimeout(() => setSaveSuccess(false), 3000);
+      if ((await fetchAnalytics(profile.id, true)) === 'failed') {
+        toast.warning('Stats Not Updated', 'Your changes are saved, but the new stats could not be loaded. Press Refresh to try again.');
+      }
+      savedTimer.current = setTimeout(() => setSaveSuccess(false), 3000);
     } catch (err: any) {
-      const message = err?.message || 'Failed to save changes. Please try again.';
+      const message =
+        err instanceof TypeError || !err?.message ? 'Could not reach the server. Please try again.' : err.message;
       setSaveError(message);
       toast.error('Save Failed', message);
     } finally {
@@ -304,6 +331,19 @@ function ProfileContent({ targetUserId }: { targetUserId: string | null }) {
 
   const spotlight = useSpotlight<HTMLElement>();
 
+  if (loading && loadFailed) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-6">
+        <div className="card p-8 max-w-md text-center animate-scale-in">
+          <h1 className="text-xl font-black text-surface-900 dark:text-surface-100">This profile didn&apos;t load</h1>
+          <p className="text-sm text-surface-500 dark:text-surface-400 mt-2 mb-5">The server didn&apos;t answer. Nothing was lost.</p>
+          <button type="button" onClick={() => window.location.reload()} className="btn-primary">
+            <RefreshCw className="w-4 h-4" /> Try again
+          </button>
+        </div>
+      </div>
+    );
+  }
   if (loading) {
     return (
       <div className={PAGE}>
@@ -420,11 +460,15 @@ function ProfileContent({ targetUserId }: { targetUserId: string | null }) {
             <PersonalTab
               profile={profile}
               analytics={analytics}
+              analyticsFailed={!analytics && !analyticsLoading}
               isOwnProfile={isOwnProfile}
               viewerIsAdmin={isAdmin}
               canEdit={canEdit}
               fields={fields}
-              onChange={(change) => setEdits((now) => ({ ...now, ...change }))}
+              onChange={(change) => {
+                setSaveError(null);
+                setEdits((now) => ({ ...now, ...change }));
+              }}
               hasChanges={hasChanges}
               saving={saving}
               saveSuccess={saveSuccess}

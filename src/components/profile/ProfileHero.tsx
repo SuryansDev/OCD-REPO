@@ -17,6 +17,7 @@ import type { UserProfile } from '@/lib/types';
 import HeroFigures from './hero/HeroFigures';
 import RankLadder from './hero/RankLadder';
 import styles from './profilePage.module.css';
+import { syncFor } from './profileState';
 import { getRatings } from './ui/tier';
 
 interface HeroShellProps {
@@ -217,7 +218,7 @@ export default function ProfileHero({
             platform="LeetCode"
             url={getLeetCodeProfileUrl(profile.lc_handle)}
             handle={cleanLeetCodeHandle(profile.lc_handle)}
-            sync={analytics?.leetcode}
+            sync={syncFor(analytics?.leetcode, cleanLeetCodeHandle(profile.lc_handle))}
             pending={loading}
             onLink={canEdit ? onEdit : undefined}
           />
@@ -225,7 +226,7 @@ export default function ProfileHero({
             platform="Codeforces"
             url={getCodeforcesProfileUrl(profile.cf_handle)}
             handle={cleanCodeforcesHandle(profile.cf_handle)}
-            sync={analytics?.codeforces}
+            sync={syncFor(analytics?.codeforces, cleanCodeforcesHandle(profile.cf_handle))}
             pending={loading}
             onLink={canEdit ? onEdit : undefined}
           />

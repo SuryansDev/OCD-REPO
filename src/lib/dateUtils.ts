@@ -70,7 +70,7 @@ export function formatScheduledDateLabel(dateStr: string, todayStr?: string): st
   const today = todayStr || getTodayIST();
   if (dateStr === today) return 'Today';
 
-  const tomorrow = getDateOffsetIST(1);
+  const tomorrow = stepDateString(today, 1);
   const parts = dateStr.split('-');
   if (parts.length !== 3) return dateStr;
 
@@ -98,7 +98,8 @@ export function getMsUntilNextScheduledSyncIST(targetHour: number = 4, targetMin
     hour: 'numeric',
     minute: 'numeric',
     second: 'numeric',
-    hour12: false,
+    // Not hour12: false, which calls the hour after midnight 24
+    hourCycle: 'h23',
   });
 
   const parts = Object.fromEntries(formatter.formatToParts(now).map((p) => [p.type, p.value]));

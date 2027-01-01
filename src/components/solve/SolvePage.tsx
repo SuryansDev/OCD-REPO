@@ -13,6 +13,7 @@ import type { Task } from '@/lib/types';
 import { ExtensionMissing, ProblemErrorNotice } from './ExtensionNotice';
 import { findHandleProblem, profileHandle } from './handleCheck';
 import HandleNotice, { SIGN_IN_URL } from './HandleNotice';
+import { isSolve, isSubmissionTo } from './marks';
 import SolveHeader from './SolveHeader';
 import styles from './solve.module.css';
 import Statement from './Statement';
@@ -23,7 +24,7 @@ import { useViewer } from './useViewer';
 
 const sameProblem = (platform: string, id: string, problem: JudgeProblem) => {
   const other = parseJudgeProblem(platform, id);
-  return Boolean(other && other.platform === problem.platform && judgeProblemId(other) === judgeProblemId(problem));
+  return Boolean(other && other.platform === problem.platform && isSubmissionTo(problem, judgeProblemId(other)));
 };
 
 function StatementSkeleton({ label }: { label: string }) {
@@ -63,16 +64,27 @@ function NextUp({ href, title, solved }: { href: string; title: string; solved: 
 }
 
 /** The statement is known, maybe from before, but the extension did not bring its editor. */
-function EditorMissing({ error, onRetry }: { error: ProblemError; onRetry: () => void }) {
+function EditorMissing({ error, signInUrl, onRetry }: { error: ProblemError; signInUrl: string; onRetry: () => void }) {
+  const signIn = error.code === 'login_required';
+  const check = error.code === 'verification_required';
+  const look = 'font-semibold text-brand-600 dark:text-brand-400 hover:underline';
   const isUpdated = /was updated/.test(error.message);
   return (
     <p role="alert" className="flex items-start gap-2 mb-4 text-[13px] leading-5 text-surface-600 dark:text-surface-300">
       <CircleAlert aria-hidden="true" className="w-4 h-4 mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" />
       <span>
         {isUpdated ? 'The extension was updated. ' : 'The editor did not load. '}
-        <button type="button" onClick={isUpdated ? () => location.reload() : onRetry} className="font-semibold text-brand-600 dark:text-brand-400 hover:underline">
-          {isUpdated ? 'Reload this page' : 'Try again'}
-        </button>
+        {signIn && 'You are signed out of the judge. '}
+        {check && 'The judge wants to check your browser. '}
+        {signIn || check ? (
+          <a href={signIn ? signInUrl : error.url || signInUrl} target="_blank" rel="noopener noreferrer" className={look}>
+            {signIn ? 'Sign in' : 'Finish the check'}
+          </a>
+        ) : (
+          <button type="button" onClick={isUpdated ? () => location.reload() : onRetry} className={look}>
+            {isUpdated ? 'Reload this page' : 'Try again'}
+          </button>
+        )}
       </span>
     </p>
   );
@@ -111,6 +123,9 @@ export default function SolvePage({ problem }: { problem: JudgeProblem }) {
   useEffect(() => {
     document.title = `${title} · OCD`;
   }, [title]);
+
+  const submissions = solves.submissions.filter((s) => isSubmissionTo(problem, s.problemId));
+  const accepted = submissions.some(isSolve);
 
   // ── Whether solves count ──
   const expected = viewer ? profileHandle(viewer.profile, platform) : null;
@@ -155,8 +170,8 @@ export default function SolvePage({ problem }: { problem: JudgeProblem }) {
         );
       case 'open':
         return (
-          <div className="fade-in">
-            {state.error && <EditorMissing error={state.error} onRetry={retry} />}
+          <div key={problemId} className="fade-in">
+            {state.error && <EditorMissing error={state.error} signInUrl={SIGN_IN_URL[platform]} onRetry={retry} />}
             <Statement platform={platform} html={state.problem.statementHtml} />
           </div>
         );

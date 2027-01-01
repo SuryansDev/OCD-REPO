@@ -35,6 +35,7 @@ export default function Dashboard() {
     () => Array.from(new Map([...assignedTasks, ...menteeAllTasks].map((t) => [t.id, t])).values()),
     [assignedTasks, menteeAllTasks]
   );
+  const menteeIds = useMemo(() => new Set(myMentees.map((mentee) => mentee.id)), [myMentees]);
   const taskGroups = useMemo(() => groupTasks(cohortTasks), [cohortTasks]);
   const menteeStats = useMemo(() => getMenteeStats(myMentees, menteeAllTasks), [myMentees, menteeAllTasks]);
 
@@ -136,7 +137,7 @@ export default function Dashboard() {
           {d.incomingRequests.length > 0 && (
             <IncomingRequests
               requests={d.incomingRequests}
-              busyId={d.busyRequestId}
+              busyIds={d.busyRequestIds}
               onAccept={d.acceptRequest}
               onDecline={d.declineRequest}
             />
@@ -148,21 +149,24 @@ export default function Dashboard() {
               leaderboard={d.leaderboardData}
               mentors={myMentors}
               pendingRequests={d.pendingRequests}
-              busyId={d.busyRequestId}
+              busyIds={d.busyRequestIds}
               onRequest={d.requestMentor}
               onCancel={d.cancelMyRequest}
             />
             <AssignCard
               viewerId={profile.id}
+              viewerYear={profile.year}
               isStaff={isStaff}
+              isAdmin={profile.role === 'admin'}
               menteeCount={myMentees.length}
+              menteeIds={menteeIds}
               users={d.allUsers}
               scheduledTasks={d.scheduledTasks}
               cohortTasks={cohortTasks}
               taskGroups={taskGroups}
               sheets={d.sheets}
-              deletingScheduledId={d.deletingScheduledId}
-              busySheetId={d.busySheetId}
+              deletingScheduledIds={d.deletingScheduledIds}
+              busySheetIds={d.busySheetIds}
               onAssign={d.assignQuestion}
               onStartSheets={d.startSheets}
               onChangeSheet={d.changeSheet}

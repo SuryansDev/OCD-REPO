@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { parseTaskLink } from '@/lib/taskParser';
-import { getTodayIST, getDateOffsetIST } from '@/lib/dateUtils';
+import { assignToStudents, getActiveMentees, getYearStudents } from '@/lib/assign';
+import { getTodayIST, getDateOffsetIST, stepDateString } from '@/lib/dateUtils';
 import { describeTaskError } from '@/lib/server/setup';
 import { getViewer } from '@/lib/server/viewer';
 
@@ -60,7 +61,8 @@ export async function GET(request: NextRequest) {
     if (isAdmin) {
       // no filter
     } else if (isCommonMentor) {
-      fallbackQuery = fallbackQuery.or(`mentor_id.eq.${user.id},target_year.not.is.null,problem_slug_or_id.ilike.%::year:%`);
+      // Without target_year, which can be what the database does not have yet
+      fallbackQuery = fallbackQuery.or(`mentor_id.eq.${user.id},problem_slug_or_id.ilike.%::year:%`);
     } else {
       fallbackQuery = fallbackQuery.eq('mentor_id', user.id);
     }
@@ -88,7 +90,7 @@ export async function POST(request: NextRequest) {
   const userRole = user.role || 'user';
   const isCommonMentorOrAdmin = userRole === 'common_mentor' || userRole === 'admin';
 
-  const body = await request.json().catch(() => ({}));
+  const body = (await request.json().catch(() => null)) || {};
   const { link, scheduled_date, target_year } = body;
 
   if (!link) {
@@ -114,38 +116,39 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    let studentQuery = adminClient
-      .from('users')
-      .select('id')
-      .neq('role', 'admin')
-      .eq('approval_status', 'approved');
-
-    if (normalizedTargetYear !== 'all') {
-      studentQuery = studentQuery.eq('year', normalizedTargetYear);
+    if (!['1', '2', '3', '4', 'all'].includes(normalizedTargetYear)) {
+      return NextResponse.json({ error: 'Unknown year.' }, { status: 400 });
     }
 
-    const { data: students, error: studentError } = await studentQuery;
-    if (studentError || !students?.length) {
+    try {
+      targetStudentIds = await getYearStudents(adminClient, normalizedTargetYear);
+    } catch {
+      return NextResponse.json({ error: 'Could not read the students just now. Please try again.' }, { status: 500 });
+    }
+    if (targetStudentIds.length === 0) {
       return NextResponse.json(
         { error: `No approved students found in ${normalizedTargetYear === 'all' ? 'any year' : 'Year ' + normalizedTargetYear}.` },
         { status: 400 }
       );
     }
-    targetStudentIds = students.map((s) => s.id);
   } else {
     // Standard mentor cohort
-    const { data: mentorships, error: msError } = await adminClient
-      .from('mentorships')
-      .select('mentee_id')
-      .eq('mentor_id', user.id);
-
-    if (msError || !mentorships?.length) {
+    let mentees: Awaited<ReturnType<typeof getActiveMentees>>;
+    try {
+      mentees = await getActiveMentees(adminClient, user.id);
+    } catch {
+      return NextResponse.json({ error: 'Could not read your mentees just now. Please try again.' }, { status: 500 });
+    }
+    if (mentees.total === 0) {
       return NextResponse.json(
         { error: 'No mentees found. Add mentees to your cohort first before scheduling tasks.' },
         { status: 400 }
       );
     }
-    targetStudentIds = mentorships.map((m) => m.mentee_id);
+    if (mentees.ids.length === 0) {
+      return NextResponse.json({ error: 'None of your mentees has an active account.' }, { status: 400 });
+    }
+    targetStudentIds = mentees.ids;
   }
 
   const todayIST = getTodayIST();
@@ -153,7 +156,8 @@ export async function POST(request: NextRequest) {
 
   const targetDate = scheduled_date ? String(scheduled_date).trim() : todayIST;
 
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(targetDate)) {
+  // Adding no days to the 31st of a month with 30 makes another date of it
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(targetDate) || stepDateString(targetDate, 0) !== targetDate) {
     return NextResponse.json({ error: 'Invalid scheduled_date format. Must be YYYY-MM-DD.' }, { status: 400 });
   }
 
@@ -167,25 +171,22 @@ export async function POST(request: NextRequest) {
 
   // Case 1: Target date is today -> roll out immediately into tasks table
   if (targetDate === todayIST) {
-    const uniqueStudentIds = Array.from(new Set(targetStudentIds)).filter(Boolean);
-
     const recipientLabel = normalizedTargetYear
       ? (normalizedTargetYear === 'all' ? 'all years' : `Year ${normalizedTargetYear}`)
       : 'your cohort';
 
-    // Batch query existing tasks for these students on todayIST
-    const { data: existingTasks } = await adminClient
-      .from('tasks')
-      .select('assigned_to')
-      .in('assigned_to', uniqueStudentIds)
-      .eq('platform', parsed.platform)
-      .eq('problem_slug_or_id', parsed.problemSlugOrId)
-      .eq('assigned_date', todayIST);
+    let count: number;
+    try {
+      count = await assignToStudents(
+        adminClient,
+        { assigned_by: user.id, platform: parsed.platform, problem_slug_or_id: parsed.problemSlugOrId, assigned_date: todayIST },
+        targetStudentIds
+      );
+    } catch (err: any) {
+      return NextResponse.json({ error: describeTaskError(err, parsed.platform, 'Failed to create tasks') }, { status: 500 });
+    }
 
-    const alreadyAssignedSet = new Set((existingTasks || []).map((t: any) => t.assigned_to));
-    const studentsToAssign = uniqueStudentIds.filter((id) => !alreadyAssignedSet.has(id));
-
-    if (studentsToAssign.length === 0) {
+    if (count === 0) {
       return NextResponse.json({
         success: true,
         rolledOutNow: true,
@@ -194,32 +195,11 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    const taskRows = studentsToAssign.map((studentId) => ({
-      assigned_by: user.id,
-      assigned_to: studentId,
-      platform: parsed.platform,
-      problem_slug_or_id: parsed.problemSlugOrId,
-      status: 'Pending',
-      assigned_date: todayIST,
-    }));
-
-    const { data: tasks, error: insertError } = await adminClient
-      .from('tasks')
-      .insert(taskRows)
-      .select();
-
-    if (insertError) {
-      return NextResponse.json(
-        { error: describeTaskError(insertError, parsed.platform, 'Failed to create tasks') },
-        { status: 500 }
-      );
-    }
-
     return NextResponse.json({
       success: true,
       rolledOutNow: true,
-      message: `Assigned task to ${tasks.length} student(s) of ${recipientLabel} for today!`,
-      count: tasks.length,
+      message: `Assigned task to ${count} student(s) of ${recipientLabel} for today!`,
+      count,
     });
   }
 
@@ -235,10 +215,9 @@ export async function POST(request: NextRequest) {
     .eq('scheduled_date', targetDate)
     .eq('status', 'pending');
 
-  if (normalizedTargetYear) {
-    dupQuery = dupQuery.eq('target_year', normalizedTargetYear);
-  }
+  dupQuery = normalizedTargetYear ? dupQuery.eq('target_year', normalizedTargetYear) : dupQuery.is('target_year', null);
 
+  // Fails while the database has no column for the year. Then it is only a second copy, which nobody gets twice
   const { data: existingSched } = await dupQuery.limit(1);
   if (existingSched && existingSched.length > 0) {
     return NextResponse.json({

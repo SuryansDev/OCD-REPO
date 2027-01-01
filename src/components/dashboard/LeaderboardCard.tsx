@@ -118,7 +118,7 @@ export default function LeaderboardCard({ entries, latestContests, week, profile
                 <span className="text-[10px] font-black uppercase tracking-wider bg-brand-600 text-white px-1.5 py-0.5 rounded-md">
                   YOUR RANKING {year !== 'all' ? `(YEAR ${year})` : ''}
                 </span>
-                <span className="text-xs font-semibold text-surface-500 dark:text-surface-400">Year {myEntry.user?.year === 'Alumni' ? '🎓' : myEntry.user?.year}</span>
+                <span className="text-xs font-semibold text-surface-500 dark:text-surface-400">{myEntry.user?.year === 'Alumni' ? 'Alumni' : myEntry.user?.year ? `Year ${myEntry.user.year}` : ''}</span>
               </div>
               <p className="font-bold text-sm truncate">
                 <Link 

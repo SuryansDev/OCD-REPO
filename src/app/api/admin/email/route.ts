@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { fetchAllRows } from '@/lib/fetchAllRows';
 import { REMINDER_YEARS, buildStreakEmail } from '@/lib/reminders';
 import { createMailer, isMailerConfigured } from '@/lib/server/mailer';
 import { getViewer } from '@/lib/server/viewer';
@@ -23,7 +24,12 @@ export async function GET(request: NextRequest) {
 
   const [settings, students] = await Promise.all([
     admin.from('email_settings').select('year, enabled'),
-    admin.from('users').select('year').eq('approval_status', 'approved').neq('role', 'admin'),
+    fetchAllRows<{ year: string | null }>((from, to) =>
+      admin.from('users').select('year').eq('approval_status', 'approved').neq('role', 'admin').order('id', { ascending: true }).range(from, to)
+    ).catch((err) => {
+      console.error('[Email settings] Could not count the students:', err.message);
+      return [];
+    }),
   ]);
   if (settings.error && !isMissingTable(settings.error)) return fail(settings.error.message, 500);
 
@@ -33,7 +39,7 @@ export async function GET(request: NextRequest) {
     years: REMINDER_YEARS.map((year) => ({
       year,
       enabled: Boolean(settings.data?.find((s: any) => s.year === year)?.enabled),
-      students: (students.data || []).filter((u: any) => String(u.year) === year).length,
+      students: students.filter((u) => String(u.year) === year).length,
     })),
   });
 }

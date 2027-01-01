@@ -3,10 +3,10 @@ import { ArrowDown, ArrowUp, Award, ExternalLink } from 'lucide-react';
 import CountUp from '@/components/motion/CountUp';
 import PlatformLogo from '@/components/PlatformLogo';
 import type { RatingPoint } from '@/lib/profileAnalytics';
-import { SERIES, signed, tierColor } from '../rating/scale';
+import { signed, tierColor } from '../rating/scale';
 import Sparkline from '../ui/Sparkline';
 import { tierProgress } from '../ui/tier';
-import { deltaColor, SERIES_COLOR } from './format';
+import { deltaColor, SERIES_COLOR, tierOfTitle } from './format';
 import styles from './contests.module.css';
 
 interface LatestContestCardProps {
@@ -46,9 +46,8 @@ function Change({ delta }: { delta: number | null }) {
 }
 
 function Badge({ platform, title }: { platform: RatingPoint['platform']; title: string }) {
-  const { tiers } = SERIES[platform === 'Codeforces' ? 'cf' : 'lc'];
-  const match = tiers.find(({ tier }) => tier.label.toLowerCase() === title.toLowerCase());
-  const color = match && tierColor(match.tier);
+  const tier = tierOfTitle(platform, title);
+  const color = tier && tierColor(tier);
   return (
     <span className={`${CHIP} shrink-0 h-6 px-2 capitalize border border-surface-200 dark:border-surface-700/70 text-surface-700 dark:text-surface-200`}>
       {platform === 'LeetCode' ? (

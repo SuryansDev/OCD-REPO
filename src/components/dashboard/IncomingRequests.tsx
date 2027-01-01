@@ -4,9 +4,9 @@ import Link from 'next/link';
 import { cleanAtCoderHandle, cleanCodeforcesHandle, cleanLeetCodeHandle, getAtCoderProfileUrl, getCodeforcesProfileUrl, getLeetCodeProfileUrl } from '@/lib/handles';
 import { Loader2, UserPlus, X, ExternalLink, Check } from 'lucide-react';
 
-export default function IncomingRequests({ requests, busyId, onAccept, onDecline }: {
+export default function IncomingRequests({ requests, busyIds, onAccept, onDecline }: {
   requests: any[];
-  busyId: number | null;
+  busyIds: ReadonlySet<number>;
   onAccept: (requestId: number, menteeId: string, menteeName: string) => void;
   onDecline: (requestId: number, menteeName: string) => void;
 }) {
@@ -37,7 +37,7 @@ export default function IncomingRequests({ requests, busyId, onAccept, onDecline
           const cfUrl = getCodeforcesProfileUrl(m?.cf_handle);
           const atUrl = getAtCoderProfileUrl(m?.atcoder_handle);
           const lcUrl = getLeetCodeProfileUrl(m?.lc_handle);
-          const isActioning = busyId === req.id;
+          const isActioning = busyIds.has(req.id);
 
           return (
             <div
@@ -49,7 +49,7 @@ export default function IncomingRequests({ requests, busyId, onAccept, onDecline
                   <div className="min-w-0">
                     <h4 className="font-bold text-surface-900 dark:text-surface-100 text-base leading-snug truncate">
                       <Link
-                        href={`/profile?id=${m?.id}`}
+                        href={`/profile?id=${m?.id || req.mentee_id}`}
                         className="hover:text-brand-600 dark:hover:text-brand-400 hover:underline transition-colors"
                         title="View student profile"
                       >
@@ -57,7 +57,7 @@ export default function IncomingRequests({ requests, busyId, onAccept, onDecline
                       </Link>
                     </h4>
                     <p className="text-xs text-surface-500 dark:text-surface-400 mt-0.5">
-                      Year {m?.year || 'N/A'}{m?.branch ? ` • ${m.branch}` : ''}
+                      {m?.year === 'Alumni' ? 'Alumni' : `Year ${m?.year || 'N/A'}`}{m?.branch ? ` • ${m.branch}` : ''}
                     </p>
                   </div>
                   <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/80 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 shrink-0">

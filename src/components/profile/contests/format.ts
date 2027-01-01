@@ -7,6 +7,19 @@ export const SERIES_COLOR: Record<RatingPoint['platform'], string> = {
   LeetCode: 'var(--series-lc)',
 };
 
+// Codeforces writes these titles in full
+const CF_TITLES: Record<string, string> = {
+  'international master': 'Intl. Master',
+  'international grandmaster': 'Grandmaster',
+  'legendary grandmaster': 'Legendary GM',
+};
+
+/** The tier that a title of the platform stands for. */
+export function tierOfTitle(platform: RatingPoint['platform'], title: string): RatingTier | undefined {
+  const name = (platform === 'Codeforces' && CF_TITLES[title.toLowerCase()]) || title;
+  return SERIES[platform === 'Codeforces' ? 'cf' : 'lc'].tiers.find(({ tier }) => tier.label.toLowerCase() === name.toLowerCase())?.tier;
+}
+
 export const tierOf = (c: RatingPoint): RatingTier => SERIES[seriesOf(c)].tierOf(c.newRating);
 
 export const ratingColor = (c: RatingPoint): string => tierColor(tierOf(c));

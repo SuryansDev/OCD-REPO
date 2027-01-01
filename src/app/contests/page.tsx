@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import Navbar from '@/components/Navbar';
@@ -27,6 +27,7 @@ import {
 } from '@/lib/contestMeta';
 import { stepDateString } from '@/lib/dateUtils';
 import { getPageCache, setPageCache } from '@/lib/pageCache';
+import { checkSignedIn } from '@/lib/signedInUser';
 import {
   AlertTriangle,
   Calendar as CalendarIcon,
@@ -151,8 +152,12 @@ export default function ContestCalendarPage() {
     return () => clearInterval(interval);
   }, []);
 
+  const latestRequest = useRef(0);
+
   const loadContests = useCallback(
     async (forceRefresh = false) => {
+      // Refresh can be pressed while the first load is still running: the older answer is then left out
+      const request = ++latestRequest.current;
       if (forceRefresh) setRefreshing(true);
       setFetchError(null);
 
@@ -178,6 +183,7 @@ export default function ContestCalendarPage() {
           throw new Error(data.error || 'Failed to load upcoming contests');
         }
 
+        if (request !== latestRequest.current) return;
         const loaded: LoadedContests = {
           contests: Array.isArray(data.contests) ? data.contests : [],
           platformStatuses: Array.isArray(data.platformStatuses) ? data.platformStatuses : [],
@@ -203,11 +209,13 @@ export default function ContestCalendarPage() {
           }
         }
       } catch (err: any) {
-        const msg = err?.message || 'Could not load upcoming contests.';
+        if (request !== latestRequest.current) return;
+        // A TypeError is the browser's own text for "no connection"
+        const msg = err instanceof TypeError || !err?.message ? 'Could not reach the server. Please try again.' : err.message;
         setFetchError(msg);
         if (forceRefresh) toast.error('Refresh Failed', msg);
       } finally {
-        setRefreshing(false);
+        if (forceRefresh) setRefreshing(false);
       }
     },
     [router]
@@ -217,32 +225,32 @@ export default function ContestCalendarPage() {
     let active = true;
 
     const init = async () => {
-      const [authResult] = await Promise.all([
-        supabase.auth.getUser(),
+      const [userId] = await Promise.all([
+        checkSignedIn(supabase.auth),
         loadContests(false),
       ]);
 
       if (!active) return;
 
-      const user = authResult.data?.user;
-      if (!user) {
+      if (!userId) {
         router.push('/login');
         return;
       }
 
-      const { data: userProfile } = await supabase
+      const { data: userProfile, error } = await supabase
         .from('users')
         .select('*')
-        .eq('id', user.id)
+        .eq('id', userId)
         .single();
 
       if (!active) return;
-      if (!userProfile) {
+      // Only a missing row means that the account is not set up yet. The profile is just for the bar at the top
+      if (error?.code === 'PGRST116') {
         router.push('/login');
         return;
       }
 
-      setProfile(userProfile);
+      if (userProfile) setProfile(userProfile);
       setLoading(false);
     };
 
@@ -476,26 +484,17 @@ export default function ContestCalendarPage() {
     setDisplayedMonth(m - 1);
   };
 
+  const showMonth = (totalMonths: number) => {
+    setDisplayedYear(Math.floor(totalMonths / 12));
+    setDisplayedMonth(totalMonths % 12);
+  };
+
   const handlePrevMonth = () => {
-    if (isAtMinMonth) return;
-    setDisplayedMonth((prev) => {
-      if (prev === 0) {
-        setDisplayedYear((y) => y - 1);
-        return 11;
-      }
-      return prev - 1;
-    });
+    if (!isAtMinMonth) showMonth(displayedTotalMonths - 1);
   };
 
   const handleNextMonth = () => {
-    if (isAtMaxMonth) return;
-    setDisplayedMonth((prev) => {
-      if (prev === 11) {
-        setDisplayedYear((y) => y + 1);
-        return 0;
-      }
-      return prev + 1;
-    });
+    if (!isAtMaxMonth) showMonth(displayedTotalMonths + 1);
   };
 
   const failedPlatforms = useMemo(
@@ -782,6 +781,8 @@ export default function ContestCalendarPage() {
                         }
                       }}
                       onKeyDown={(e) => {
+                        // Enter on a contest inside the day opens that contest
+                        if (e.target !== e.currentTarget) return;
                         if (day.isInAllowedMonths && (e.key === 'Enter' || e.key === ' ')) {
                           e.preventDefault();
                           selectDateAndSyncMonth(day.dateStr);

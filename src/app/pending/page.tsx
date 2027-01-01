@@ -1,16 +1,29 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import { LogOut, Clock } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { useRouter } from 'next/navigation';
 import DarkModeToggle from '@/components/DarkModeToggle';
+import { clearDashboardCache } from '@/lib/dashboardCache';
 
 export default function PendingPage() {
   const supabase = createClient();
   const router = useRouter();
+  const [rejected, setRejected] = useState(false);
+
+  useEffect(() => {
+    (async () => {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return;
+      const { data } = await supabase.from('users').select('approval_status').eq('id', user.id).maybeSingle();
+      setRejected(data?.approval_status === 'rejected');
+    })();
+  }, [supabase]);
 
   const handleLogout = async () => {
     await supabase.auth.signOut();
+    clearDashboardCache();
     router.push('/login');
   };
 
@@ -28,9 +41,11 @@ export default function PendingPage() {
         <div className="inline-flex items-center justify-center w-20 h-20 rounded-full bg-amber-50 dark:bg-amber-950/60 mb-6 border border-amber-200/60 dark:border-amber-800/60">
           <Clock className="w-10 h-10 text-amber-500 dark:text-amber-400" />
         </div>
-        <h1 className="text-2xl font-bold text-surface-900 dark:text-surface-100 mb-2">Approval Pending</h1>
+        <h1 className="text-2xl font-bold text-surface-900 dark:text-surface-100 mb-2">{rejected ? 'No access' : 'Approval Pending'}</h1>
         <p className="text-surface-500 dark:text-surface-400 mb-8 text-sm leading-relaxed">
-          Your account has been created successfully but is currently waiting for administrator approval. Please check back later.
+          {rejected
+            ? 'Your account was not approved or has been deactivated. If you think this is a mistake, please talk to an admin of the club.'
+            : 'Your account has been created successfully but is currently waiting for administrator approval. Please check back later.'}
         </p>
         <button onClick={handleLogout} className="btn-secondary w-full">
           <LogOut className="w-4 h-4" />

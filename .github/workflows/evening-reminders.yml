@@ -24,7 +24,8 @@ jobs:
           for pass in 1 2 3 4 5; do
             RESPONSE=$(curl --fail --silent --show-error --max-time 75 -X POST "$APP_URL/api/cron/reminders" \
               -H "Authorization: Bearer $CRON_SECRET")
-            echo "Pass $pass response: $RESPONSE"
+            # Anybody can read these logs, so the answer stays out of them
+            echo "Pass $pass: $(echo "$RESPONSE" | grep -o '"partial":[a-z]*' | head -n 1 || true)"
             if echo "$RESPONSE" | grep -q '"partial":false'; then
               break
             fi

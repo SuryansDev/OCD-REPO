@@ -209,7 +209,7 @@ export default function AssignmentsCard({ tasks, streak, completedCount, pending
                         <button
                           onClick={() => onToggleSelfCheck(task)}
                           disabled={togglingTaskId === task.id}
-                          className="p-1 rounded-md hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors inline-flex items-center justify-center focus:outline-none"
+                          className="p-1 rounded-md hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors inline-flex items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
                           title={task.status === 'Completed' ? 'Click to uncheck' : 'Click to self-check'}
                         >
                           {togglingTaskId === task.id ? (
@@ -259,7 +259,7 @@ export default function AssignmentsCard({ tasks, streak, completedCount, pending
 
                     {/* Assigned Date */}
                     <td className="py-3 px-3 text-right text-xs text-surface-500 dark:text-surface-400 whitespace-nowrap tabular-nums">
-                      {new Date(task.assigned_date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+                      {new Date(task.assigned_date).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })}
                     </td>
 
                     {/* State Pill / Self-Check Action */}

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useCallback } from 'react';
+import { addToast, createToastTimers } from './toastList';
 import { CheckCircle2, AlertCircle, AlertTriangle, Info, X } from 'lucide-react';
 
 export type ToastType = 'success' | 'error' | 'warning' | 'info';
@@ -9,6 +10,7 @@ export interface ToastOptions {
   id?: string;
   title?: string;
   description?: string;
+  /** In milliseconds. 0 keeps it until it is closed. */
   duration?: number;
   type?: ToastType;
 }
@@ -58,7 +60,7 @@ function createToastFunction(type: ToastType) {
       title: titleOrMessage,
       description,
       type,
-      duration: options.duration || defaultDuration,
+      duration: options.duration ?? defaultDuration,
       createdAt: Date.now(),
     };
 
@@ -93,10 +95,7 @@ export function ToastProvider() {
     const handleNewToast = (e: Event) => {
       const customEvent = e as CustomEvent<ToastItem>;
       if (customEvent.detail) {
-        setToasts((prev) => {
-          const updated = [...prev, customEvent.detail];
-          return updated.slice(-4);
-        });
+        setToasts((prev) => addToast(prev, customEvent.detail));
       }
     };
 
@@ -118,25 +117,11 @@ export function ToastProvider() {
     };
   }, [removeToast]);
 
-  useEffect(() => {
-    if (toasts.length === 0) return;
+  const [runTimers] = useState(() => createToastTimers(removeToast));
+  useEffect(() => runTimers(toasts, pausedId), [runTimers, toasts, pausedId]);
+  useEffect(() => () => runTimers([], null), [runTimers]);
 
-    const timers = toasts.map((t) => {
-      if (pausedId === t.id) return null;
-      return setTimeout(() => {
-        removeToast(t.id);
-      }, t.duration);
-    });
-
-    return () => {
-      timers.forEach((timer) => {
-        if (timer) clearTimeout(timer);
-      });
-    };
-  }, [toasts, pausedId, removeToast]);
-
-  if (toasts.length === 0) return null;
-
+  // Always there, because screen readers only read out what is added to a region they already know
   return (
     <div
       aria-live="polite"
@@ -207,8 +192,10 @@ export function ToastProvider() {
 
             {/* Close Button */}
             <button
+              type="button"
               onClick={() => removeToast(item.id)}
-              className="text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-800 p-1 rounded-md transition-colors shrink-0 -mr-1 -mt-1 focus:outline-none"
+              aria-label="Close notification"
+              className="text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-800 p-1 rounded-md transition-colors shrink-0 -mr-1 -mt-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
               title="Close notification"
             >
               <X className="w-3.5 h-3.5" />

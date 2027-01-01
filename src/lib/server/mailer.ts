@@ -14,6 +14,8 @@ export function createMailer() {
     host: process.env.SMTP_HOST || 'smtp.gmail.com',
     port,
     secure: port === 465,
+    // Never the password or a mail over a line that stayed open
+    requireTLS: port !== 465,
     pool: true,
     maxConnections: 3,
     connectionTimeout: 10_000,

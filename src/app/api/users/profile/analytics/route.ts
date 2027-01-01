@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { canSeeProfile, visibleProfile } from '@/lib/server/profileAccess';
 import { getViewer } from '@/lib/server/viewer';
 import { cleanCodeforcesHandle, cleanLeetCodeHandle } from '@/lib/handles';
 import { getTodayIST } from '@/lib/dateUtils';
+import { fetchAllRows } from '@/lib/fetchAllRows';
+import { DEFAULT_HEADERS, fetchWithTimeout, noteCFRateLimit, scheduleCFCall } from '@/lib/platformFetch';
+import { isUnknownLeetCodeUser } from '@/lib/solves';
 import { fetchAllUserStats } from '@/lib/syncEngine';
 import {
   analyzeCodeforcesSubmissions,
@@ -26,24 +30,7 @@ import type { Task, UserProfile, UserStats } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
-
-const DEFAULT_HEADERS = {
-  'User-Agent':
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-};
-
-async function fetchWithTimeout(url: string, init: RequestInit = {}, timeoutMs = 8000): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(url, {
-      ...init,
-      signal: controller.signal,
-    });
-  } finally {
-    clearTimeout(timer);
-  }
-}
+export const maxDuration = 60;
 
 function buildFallbackCFContest(stats: UserStats | null): RatingPoint | null {
   if (!stats?.cf_latest_contest_name) return null;
@@ -84,14 +71,11 @@ async function fetchCFJson(url: string, timeoutMs = 8000): Promise<{ ok: boolean
       if (attempt > 0) {
         await new Promise((r) => setTimeout(r, 550));
       }
-      const res = await fetchWithTimeout(
-        url,
-        { headers: DEFAULT_HEADERS, cache: 'no-store' },
-        timeoutMs
-      );
+      const res = await scheduleCFCall(() => fetchWithTimeout(url, { headers: DEFAULT_HEADERS, cache: 'no-store' }, timeoutMs));
       const json = await res.json().catch(() => null);
-      if (json?.comment && String(json.comment).toLowerCase().includes('limit') && attempt === 0) {
-        continue;
+      if (json?.comment && String(json.comment).toLowerCase().includes('limit')) {
+        noteCFRateLimit();
+        if (attempt === 0) continue;
       }
       return { ok: res.ok, status: res.status, json };
     } catch (err: any) {
@@ -134,7 +118,7 @@ async function fetchCodeforcesAnalytics(
     };
   }
 
-  // Run Codeforces API calls sequentially with small spacing to respect CF ~5 req/s rate limit
+  // One after the other. scheduleCFCall keeps them and everybody else's below the rate limit
   let infoData: any = null;
   let infoError: string | null = null;
   let notFound = false;
@@ -174,10 +158,12 @@ async function fetchCodeforcesAnalytics(
     };
   }
 
-  await new Promise((r) => setTimeout(r, 240));
+  // No answer at all: the others would only make the page wait longer for nothing
+  const isDown = infoRes.status === 0;
+  const NO_ANSWER = { ok: false, status: 0, json: null };
 
   let ratingHistory: RatingPoint[] = [];
-  const ratingRes = await fetchCFJson(
+  const ratingRes = isDown ? NO_ANSWER : await fetchCFJson(
     `https://codeforces.com/api/user.rating?handle=${encodeURIComponent(handle)}`,
     8000
   );
@@ -199,11 +185,9 @@ async function fetchCodeforcesAnalytics(
     }));
   }
 
-  await new Promise((r) => setTimeout(r, 240));
-
   const CF_SUBMISSION_FETCH_CAP = 3000;
   let submissions: any[] | null = null;
-  const statusRes = await fetchCFJson(
+  const statusRes = isDown ? NO_ANSWER : await fetchCFJson(
     `https://codeforces.com/api/user.status?handle=${encodeURIComponent(handle)}&from=1&count=${CF_SUBMISSION_FETCH_CAP}`,
     11000
   );
@@ -425,13 +409,15 @@ async function fetchLeetCodeAnalytics(
 
   const coreData = coreRes.json?.data;
   if (!coreRes.ok || !coreData?.matchedUser) {
-    const isPrivateOrMissing = Boolean(coreRes.ok && coreRes.json && !coreData?.matchedUser);
+    const isPrivateOrMissing = coreRes.ok && isUnknownLeetCodeUser(coreRes.json);
     const errMsg =
       coreRes.json?.errors?.[0]?.message ||
       (coreRes as any).error ||
       (isPrivateOrMissing
         ? 'LeetCode profile is private or username does not exist'
-        : `LeetCode API responded with HTTP ${coreRes.status || 'error'}`);
+        : coreRes.ok
+          ? 'LeetCode sent an answer that could not be read'
+          : `LeetCode API responded with HTTP ${coreRes.status || 'error'}`);
 
     return {
       connected: true,
@@ -590,27 +576,16 @@ async function fetchLeetCodeAnalytics(
   };
 }
 
-async function fetchUserTasksPaginated(adminClient: any, userId: string): Promise<Task[]> {
-  const PAGE_SIZE = 1000;
-  const allRows: Task[] = [];
-  let from = 0;
-
-  while (true) {
-    const { data, error } = await adminClient
+const fetchUserTasks = (adminClient: any, userId: string) =>
+  fetchAllRows<Task>((from, to) =>
+    adminClient
       .from('tasks')
       .select('*')
       .eq('assigned_to', userId)
       .order('created_at', { ascending: false })
-      .range(from, from + PAGE_SIZE - 1);
-
-    if (error || !data) break;
-    allRows.push(...(data as Task[]));
-    if (data.length < PAGE_SIZE) break;
-    from += PAGE_SIZE;
-  }
-
-  return allRows;
-}
+      .order('id', { ascending: false })
+      .range(from, to)
+  );
 
 export async function GET(request: NextRequest) {
   try {
@@ -627,42 +602,54 @@ export async function GET(request: NextRequest) {
       targetRes,
       targetStatsRes,
       targetTasks,
-      allUsersRes,
+      allUsers,
       allStatsList,
       asMenteeRes,
       asMentorRes,
     ] = await Promise.all([
       adminClient.from('users').select('*').eq('id', requestedUserId).maybeSingle(),
       adminClient.from('user_stats').select('*').eq('user_id', requestedUserId).maybeSingle(),
-      fetchUserTasksPaginated(adminClient, requestedUserId),
-      adminClient
-        .from('users')
-        .select('id, role, approval_status, roll_number, year')
-        .neq('role', 'admin'),
-      fetchAllUserStats(adminClient),
+      fetchUserTasks(adminClient, requestedUserId),
+      // Only for the ranks, which are left out without it
+      fetchAllRows<any>((from, to) =>
+        adminClient
+          .from('users')
+          .select('id, role, approval_status, roll_number, year')
+          .neq('role', 'admin')
+          .order('id', { ascending: true })
+          .range(from, to)
+      ).catch((err) => {
+        console.error('[Profile Analytics API] Could not read everybody:', err);
+        return null;
+      }),
+      fetchAllUserStats(adminClient).catch((err) => {
+        console.error('[Profile Analytics API] Could not read the stats of everybody:', err);
+        return null;
+      }),
       adminClient
         .from('mentorships')
-        .select('mentor:users!mentorships_mentor_id_fkey(id, full_name, year, branch)')
+        .select('mentor:users!mentorships_mentor_id_fkey(id, full_name, year, branch, role, approval_status)')
         .eq('mentee_id', requestedUserId),
       adminClient
         .from('mentorships')
-        .select('mentee:users!mentorships_mentee_id_fkey(id, full_name, year, branch)')
+        .select('mentee:users!mentorships_mentee_id_fkey(id, full_name, year, branch, role, approval_status)')
         .eq('mentor_id', requestedUserId),
     ]);
 
-    const targetUser = targetRes.data as UserProfile | null;
+    if (targetRes.error) throw new Error(targetRes.error.message);
+    const targetUser = visibleProfile(access.viewer, targetRes.data as UserProfile | null);
     if (!targetUser) {
       return NextResponse.json({ error: 'User profile not found' }, { status: 404 });
     }
 
     const isOwnProfile = targetUser.id === user.id;
 
-    const mentorsList: MentorshipMemberSummary[] = (asMenteeRes.data || [])
-      .map((r: any) => r.mentor)
-      .filter(Boolean);
-    const menteesList: MentorshipMemberSummary[] = (asMentorRes.data || [])
-      .map((r: any) => r.mentee)
-      .filter(Boolean);
+    const toMember = ({ role, approval_status, ...person }: any): MentorshipMemberSummary => ({
+      ...person,
+      has_profile: canSeeProfile(access.viewer, { id: person.id, role, approval_status }),
+    });
+    const mentorsList = (asMenteeRes.data || []).map((r: any) => r.mentor).filter(Boolean).map(toMember);
+    const menteesList = (asMentorRes.data || []).map((r: any) => r.mentee).filter(Boolean).map(toMember);
 
     const isMentorOfTarget = mentorsList.some((m) => m.id === user.id);
     const isMenteeOfTarget = menteesList.some((m) => m.id === user.id);
@@ -690,11 +677,7 @@ export async function GET(request: NextRequest) {
           }))
       : [];
 
-    const ranks = computeUserLeaderboardRanks(
-      (allUsersRes.data || []) as any[],
-      allStatsList || [],
-      targetUser.id
-    );
+    const ranks = allUsers && allStatsList && computeUserLeaderboardRanks(allUsers, allStatsList, targetUser.id);
 
     const handleSig = getHandleSignature(targetUser.cf_handle, targetUser.lc_handle);
     let externalBundle = forceRefresh

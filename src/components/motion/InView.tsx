@@ -14,7 +14,8 @@ export function watchOnce(el: Element, onSeen: () => void): () => void {
       observer.disconnect();
       onSeen();
     },
-    { rootMargin: '0px 0px -8% 0px' }
+    // A bit above the edge, but never more than the space under the last card: that one could not get there
+    { rootMargin: `0px 0px -${Math.min(30, Math.round(window.innerHeight * 0.08))}px 0px` }
   );
   observer.observe(el);
   return () => observer.disconnect();

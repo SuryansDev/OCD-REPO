@@ -4,6 +4,7 @@ import { fetchAllRows } from './fetchAllRows';
 import { cleanAtCoderHandle, cleanCodeforcesHandle, cleanLeetCodeHandle } from './handles';
 import { atCoderTask } from './judge';
 import { getUnconfirmed, recheckAtCoder, recheckFrom, settleUnconfirmed } from './judgeSubmissions';
+import type { JudgeLimits } from './judgeFeed';
 import {
   fetchAtCoderSolves,
   fetchCodeforcesSolves,
@@ -12,6 +13,7 @@ import {
   normalizeLeetCodeSlug,
   normalizeTitle,
   type SolveIndex,
+  type SolveResult,
   type SolveStatus,
 } from './solves';
 import type { Task } from './types';
@@ -137,7 +139,8 @@ async function readAtCoderHandle(supabase: any, userId: string): Promise<string>
 export async function checkAtCoder(
   supabase: any,
   user: { id: string; atcoder_handle?: string | null },
-  pendingTasks?: PendingTask[]
+  pendingTasks?: PendingTask[],
+  limits: JudgeLimits = {}
 ): Promise<{ solves?: SolveIndex; check?: PlatformCheck }> {
   const [tasks, unconfirmed] = await Promise.all([
     pendingTasks || fetchPendingTasks(supabase, user.id, ['AtCoder']),
@@ -159,30 +162,55 @@ export async function checkAtCoder(
   const mine = unconfirmed.filter(isMine);
   const assignedAt = tasks.map((t) => istMidnight(t.assigned_date).getTime() / 1000);
   const from = Math.min(...assignedAt, recheckFrom(mine));
-  const feed = await fetchAtCoderSolves(handle, tasks.map((t) => t.problem_slug_or_id), from);
+  const feed = await fetchAtCoderSolves(handle, tasks.map((t) => t.problem_slug_or_id), from, limits);
   await settleUnconfirmed(supabase, mine, feed);
   return { solves: feed.solves, check: { platform: 'AtCoder', pending: tasks.length, status: feed.status } };
 }
 
-/** Checks one student's pending tasks against Codeforces, LeetCode and AtCoder right now. */
+/** A limited request ends by itself. This is for what its timeout does not cover, such as waiting for its turn. */
+const SPARE_MS = 500;
+const NO_ANSWER: Pick<SolveResult, 'status'> & { solves?: SolveIndex } = { status: 'unavailable' };
+
+/** Without limits it simply waits. */
+async function giveUpAt<T>(deadline: number | undefined, work: Promise<T>): Promise<T> {
+  if (deadline === undefined) return work;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('The judge took too long')), deadline + SPARE_MS - Date.now());
+  });
+  try {
+    return await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Checks one student's pending tasks against Codeforces, LeetCode and AtCoder right now.
+ * With `judgeMs` each judge is asked only once and gets that long, so that one which does
+ * not answer cannot hold back what another one said.
+ */
 export async function verifyUserTasks(
   supabase: any,
-  user: { id: string; cf_handle: string | null; lc_handle: string | null; atcoder_handle?: string | null }
+  user: { id: string; cf_handle: string | null; lc_handle: string | null; atcoder_handle?: string | null },
+  { judgeMs }: { judgeMs?: number } = {}
 ): Promise<{ completed: CompletedTask[]; checks: PlatformCheck[] }> {
   const pending = await fetchPendingTasks(supabase, user.id);
+  const limits: JudgeLimits = judgeMs === undefined ? {} : { attempts: 1, deadline: Date.now() + judgeMs };
   const cfTasks = pending.filter((t) => t.platform === 'Codeforces');
   const lcTasks = pending.filter((t) => t.platform === 'LeetCode');
   const atTasks = pending.filter((t) => t.platform === 'AtCoder');
   const solves: Partial<Record<VerifiedPlatform, SolveIndex>> = {};
   const checks: PlatformCheck[] = [];
 
-  const check = async (platform: VerifiedPlatform, tasks: PendingTask[], handle: string, run: () => Promise<any>) => {
+  const check = async (platform: VerifiedPlatform, tasks: PendingTask[], handle: string, run: () => Promise<SolveResult>) => {
     if (tasks.length === 0) return;
     if (!handle) {
       checks.push({ platform, pending: tasks.length, status: 'missing_handle' });
       return;
     }
-    const result = await run();
+    const work = run();
+    const result = limits.deadline === undefined ? await work : await giveUpAt(limits.deadline, work).catch(() => NO_ANSWER);
     solves[platform] = result.solves;
     checks.push({ platform, pending: tasks.length, status: result.status });
   };
@@ -191,10 +219,10 @@ export async function verifyUserTasks(
   const lcHandle = cleanLeetCodeHandle(user.lc_handle);
   await Promise.all([
     check('Codeforces', cfTasks, cfHandle, () =>
-      fetchCodeforcesSolves(cfHandle, cfTasks.map((t) => t.problem_slug_or_id))
+      fetchCodeforcesSolves(cfHandle, cfTasks.map((t) => t.problem_slug_or_id), limits)
     ),
-    check('LeetCode', lcTasks, lcHandle, () => fetchLeetCodeSolves(lcHandle)),
-    checkAtCoder(supabase, user, atTasks)
+    check('LeetCode', lcTasks, lcHandle, () => fetchLeetCodeSolves(lcHandle, limits)),
+    giveUpAt(limits.deadline, checkAtCoder(supabase, user, atTasks, limits))
       .then((atcoder) => {
         solves.AtCoder = atcoder.solves;
         if (atcoder.check) checks.push(atcoder.check);

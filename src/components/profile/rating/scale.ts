@@ -46,6 +46,16 @@ export const tierColor = (tier: RatingTier): string => `var(--tier-${TIER_HUES[t
 
 // ─── What the chart shows ─────────────────────────────────────
 
+/**
+ * What a round changed, or null when there was nothing to change. Codeforces counts the first round
+ * from 0, which would make it the best gain of everybody and hide all the real ones.
+ */
+export const realDelta = (point: RatingPoint): number | null => (point.oldRating === 0 ? null : point.delta);
+
+/** The same rounds, with the first one not counted as a gain. */
+export const withoutPlacement = (points: RatingPoint[]): RatingPoint[] =>
+  points.map((point) => (point.oldRating === 0 ? { ...point, delta: null } : point));
+
 export interface View {
   t0: number;
   t1: number;
@@ -190,6 +200,17 @@ export function tierBands(scale: Scale, tiers: readonly TierStart[]): TierBand[]
       return { label: tier.label, from, color: tierColor(tier), top, height: bottom - top };
     })
     .filter((band) => band.height > 0.5);
+}
+
+/** The line's colour from top to bottom: hard changes at each tier start, softened over a few pixels. */
+export function tierStops(scale: Scale, tiers: readonly TierStart[]): { offset: number; color: string }[] {
+  return tierBands(scale, tiers)
+    .reverse()
+    .flatMap(({ top, height, color }) => {
+      // A tier that is only just in sight is thinner than its two soft edges
+      const edge = Math.min(3, height / 2);
+      return [top + edge, top + height - edge].map((y) => ({ offset: Math.min(1, Math.max(0, y / scale.height)), color }));
+    });
 }
 
 export interface TimeTick {

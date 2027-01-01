@@ -90,7 +90,7 @@ const ERRORS: Record<ProblemErrorCode, { icon: LucideIcon; title: (judge: string
   verification_required: {
     icon: ShieldCheck,
     title: (judge) => `${judge} wants to check your browser`,
-    text: () => 'Open it in a new tab and wait until the check is finished, then come back to this tab.',
+    text: () => 'Open its tab and wait until the check is finished, then come back to this tab.',
     action: 'Finish the check',
   },
   not_found: {

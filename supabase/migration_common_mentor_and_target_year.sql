@@ -14,18 +14,27 @@ ALTER TABLE public.scheduled_tasks ADD COLUMN IF NOT EXISTS target_year TEXT;
 CREATE INDEX IF NOT EXISTS idx_scheduled_tasks_target_year ON public.scheduled_tasks (target_year);
 
 -- 4. Update RLS policies on tasks so Common Mentors and Admins can create and view tasks for any student
-DROP POLICY IF EXISTS "Mentors can create tasks" ON public.tasks;
-CREATE POLICY "Mentors can create tasks" ON public.tasks FOR INSERT WITH CHECK (
-  assigned_by = auth.uid() AND (
-    EXISTS (SELECT 1 FROM public.mentorships WHERE mentor_id = auth.uid() AND mentee_id = tasks.assigned_to)
-    OR EXISTS (SELECT 1 FROM public.users WHERE id = auth.uid() AND role IN ('common_mentor', 'admin'))
-  )
-);
+-- security_hardening.sql has stricter rules. Where it has been run, they stay as they are.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'protect_user_columns') THEN
+    RAISE NOTICE 'The access rules were left as they are: security_hardening.sql has stricter ones.';
+    RETURN;
+  END IF;
 
-DROP POLICY IF EXISTS "Mentors can view assigned tasks" ON public.tasks;
-CREATE POLICY "Mentors can view assigned tasks" ON public.tasks FOR SELECT USING (
-  assigned_by = auth.uid()
-  OR EXISTS (SELECT 1 FROM public.mentorships WHERE mentor_id = auth.uid() AND mentee_id = tasks.assigned_to)
-  OR public.is_admin()
-  OR EXISTS (SELECT 1 FROM public.users WHERE id = auth.uid() AND role = 'common_mentor')
-);
+  DROP POLICY IF EXISTS "Mentors can create tasks" ON public.tasks;
+  CREATE POLICY "Mentors can create tasks" ON public.tasks FOR INSERT WITH CHECK (
+    assigned_by = auth.uid() AND (
+      EXISTS (SELECT 1 FROM public.mentorships WHERE mentor_id = auth.uid() AND mentee_id = tasks.assigned_to)
+      OR EXISTS (SELECT 1 FROM public.users WHERE id = auth.uid() AND role IN ('common_mentor', 'admin'))
+    )
+  );
+
+  DROP POLICY IF EXISTS "Mentors can view assigned tasks" ON public.tasks;
+  CREATE POLICY "Mentors can view assigned tasks" ON public.tasks FOR SELECT USING (
+    assigned_by = auth.uid()
+    OR EXISTS (SELECT 1 FROM public.mentorships WHERE mentor_id = auth.uid() AND mentee_id = tasks.assigned_to)
+    OR public.is_admin()
+    OR EXISTS (SELECT 1 FROM public.users WHERE id = auth.uid() AND role = 'common_mentor')
+  );
+END $$;
