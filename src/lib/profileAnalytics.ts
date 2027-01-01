@@ -214,18 +214,7 @@ export function getProfileTaskLink(task: { platform: string; problem_slug_or_id:
   if (task.platform === 'LeetCode') {
     return `https://leetcode.com/problems/${cleanId}`;
   }
-  if (task.platform === 'Codeforces') {
-    const match = cleanId.match(/^(\d+)([A-Za-z]\d*)$/);
-    if (match) {
-      return `https://codeforces.com/problemset/problem/${match[1]}/${match[2]}`;
-    }
-    if (cleanId.includes('/')) {
-      const parts = cleanId.split('/');
-      return `https://codeforces.com/problemset/problem/${parts[0]}/${parts[1]}`;
-    }
-    return `https://codeforces.com/problemset/problem/${cleanId}`;
-  }
-  if (task.platform === 'AtCoder') {
+  if (task.platform === 'Codeforces' || task.platform === 'AtCoder') {
     return getTaskLink(task);
   }
   if (task.platform === 'YouTube') {

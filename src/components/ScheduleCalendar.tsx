@@ -506,7 +506,9 @@ export default function ScheduleCalendar({
                 </h4>
               </div>
               <p className="text-xs text-surface-500 dark:text-surface-400 mt-0.5">
-                Click any upcoming day to pick rollout date and inspect assigned questions by year.
+                {onQuickScheduleFocus
+                  ? 'Click any upcoming day to pick rollout date and inspect assigned questions by year.'
+                  : 'Click any day to see the questions scheduled for it.'}
               </p>
             </div>
           </div>

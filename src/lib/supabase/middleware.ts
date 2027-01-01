@@ -1,5 +1,6 @@
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
+import { readNextPath } from '../nextPath';
 
 export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({
@@ -48,10 +49,14 @@ export async function updateSession(request: NextRequest) {
                       request.nextUrl.pathname.startsWith('/profile');
 
   if (isProtected && !user) {
-    return createRedirect('/login');
+    const next = readNextPath(request.nextUrl.pathname + request.nextUrl.search);
+    return createRedirect(next ? `/login?next=${encodeURIComponent(next)}` : '/login');
   }
 
   if (user) {
+    // Already signed in, for example in another tab
+    const next = request.nextUrl.pathname === '/login' ? readNextPath(request.nextUrl.searchParams.get('next')) : null;
+
     // Only check DB if we are hitting a page route that needs it
     const isAppPage = request.nextUrl.pathname === '/login' ||
                       request.nextUrl.pathname === '/signup' ||
@@ -69,7 +74,7 @@ export async function updateSession(request: NextRequest) {
       // Admin routing
       if (profile?.role === 'admin') {
         if (request.nextUrl.pathname === '/login' || request.nextUrl.pathname === '/signup' || request.nextUrl.pathname === '/pending' || request.nextUrl.pathname === '/' || request.nextUrl.pathname === '/onboarding') {
-          return createRedirect('/admin');
+          return createRedirect(next ?? '/admin');
         }
         return response;
       }
@@ -102,7 +107,7 @@ export async function updateSession(request: NextRequest) {
         } else {
           // They are approved. Let's redirect if they are on auth/pending pages
           if (request.nextUrl.pathname === '/login' || request.nextUrl.pathname === '/signup' || request.nextUrl.pathname === '/pending' || request.nextUrl.pathname === '/') {
-            return createRedirect('/dashboard');
+            return createRedirect(next ?? '/dashboard');
           }
           
           // Role-based protection: non-admins cannot access /admin

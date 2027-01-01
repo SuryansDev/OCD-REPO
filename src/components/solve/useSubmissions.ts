@@ -26,6 +26,8 @@ export interface TrackedSubmission extends BridgeSubmission {
   completed: number;
 }
 
+/** The extension stops watching a submission after about four minutes. Then the server asks the judge. */
+const NO_VERDICT_MS = 5 * 60_000;
 const CONFETTI_MS = 4500;
 
 export const isAccepted = (verdict: string) => verdict === 'AC';
@@ -64,6 +66,7 @@ export function useSubmissions(problem: JudgeProblem): Solves {
   const [submissions, setSubmissions] = useState<TrackedSubmission[]>([]);
   const reported = useRef(new Set<string>());
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  const watches = useRef(new Map<string, ReturnType<typeof setTimeout>>());
 
   const [completed, setCompleted] = useState(0);
   const [celebrating, setCelebrating] = useState(false);
@@ -94,11 +97,8 @@ export function useSubmissions(problem: JudgeProblem): Solves {
       return now.map((s) => (s === known ? { ...s, ...submission } : s));
     });
 
-    if (!isAccepted(verdict) || reported.current.has(id)) return;
-    reported.current.add(id);
-
     const ask = async (tries: number) => {
-      const answer = await send({ platform: submission.platform, problem_id: submission.problemId, submission_id: id, verdict });
+      const answer = await send({ platform: submission.platform, problem_id: submission.problemId, submission_id: id, verdict: isFinal(verdict) ? verdict : 'PENDING' });
       if (answer !== 'unreachable') {
         if ('refused' in answer) {
           patch({ report: 'rejected', message: answer.refused });
@@ -107,7 +107,7 @@ export function useSubmissions(problem: JudgeProblem): Solves {
         const { result } = answer;
         if (result.status !== 'waiting') {
           // The server asks the judge itself, so it is right when the two do not agree
-          const corrected = result.status === 'confirmed' && result.verdict && result.verdict !== verdict ? { verdict: result.verdict, label: result.verdict } : {};
+          const corrected = result.status === 'confirmed' && result.verdict && result.verdict !== verdict ? { verdict: result.verdict, label: isAccepted(result.verdict) ? 'Accepted' : result.verdict } : {};
           patch({ report: result.status, message: result.message, completed: result.completed, ...corrected });
           if (result.status === 'confirmed' && result.completed > 0) onCompleted(result);
           return;
@@ -124,18 +124,37 @@ export function useSubmissions(problem: JudgeProblem): Solves {
       }, ASK_AGAIN_AFTER_MS[tries] - (ASK_AGAIN_AFTER_MS[tries - 1] || 0));
       timers.current.add(timer);
     };
-    patch({ report: 'sending' });
-    ask(0);
+    const report = () => {
+      if (reported.current.has(id)) return;
+      reported.current.add(id);
+      patch({ report: 'sending' });
+      ask(0);
+    };
+
+    const clearWatch = () => {
+      const watch = watches.current.get(id);
+      if (watch) clearTimeout(watch);
+      watches.current.delete(id);
+    };
+    if (isFinal(verdict)) {
+      clearWatch();
+      if (isAccepted(verdict)) report();
+    } else if (!watches.current.has(id)) {
+      watches.current.set(id, setTimeout(report, NO_VERDICT_MS));
+    }
   }, [onCompleted]);
 
   useEffect(() => {
     const pending = timers.current;
+    const watching = watches.current;
     const stop = listenToExtension((message) => {
       if (message.type === 'submission' && message.submission.problemId.toLowerCase() === problemId) track(message.submission);
     });
     return () => {
       stop();
-      pending.forEach(clearTimeout);
+      pending.forEach((timer) => clearTimeout(timer));
+      watching.forEach((timer) => clearTimeout(timer));
+      watching.clear();
       clearTimeout(confettiTimer.current);
     };
   }, [problemId, track]);

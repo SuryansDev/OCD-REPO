@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { LogIn, Mail, Lock, Code2, Eye, EyeOff, Loader2 } from 'lucide-react';
 import Link from 'next/link';
 import DarkModeToggle from '@/components/DarkModeToggle';
+import { NEXT_COOKIE, readNextPath } from '@/lib/nextPath';
 
 function LoginForm() {
   const [email, setEmail] = useState('');
@@ -17,6 +18,7 @@ function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const supabase = createClient();
+  const next = readNextPath(searchParams.get('next'));
 
   useEffect(() => {
     const errorParam = searchParams.get('error');
@@ -28,6 +30,7 @@ function LoginForm() {
   const handleGoogleLogin = async () => {
     setLoadingGoogle(true);
     setError(null);
+    document.cookie = `${NEXT_COOKIE}=${encodeURIComponent(next ?? '')}; path=/auth/callback; max-age=${next ? 600 : 0}; samesite=lax`;
     const { error: oauthError } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
@@ -77,13 +80,13 @@ function LoginForm() {
     }
 
     if (profile.role === 'admin') {
-      window.location.href = '/admin';
+      window.location.href = next ?? '/admin';
     } else if (!profile.roll_number || !profile.year) {
       window.location.href = '/onboarding';
     } else if (profile.approval_status !== 'approved') {
       window.location.href = '/pending';
     } else {
-      window.location.href = '/dashboard';
+      window.location.href = next ?? '/dashboard';
     }
   };
 

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import type { JudgePlatform } from '@/lib/judge';
 import type { HandleProblem } from './handleCheck';
@@ -16,7 +17,7 @@ export default function HandleNotice({ problem, platform, signedInAs, expected }
 }) {
   const profile = { href: '/profile?tab=personal', label: 'Open my profile', external: false };
 
-  const { text, link } = {
+  const { text, link, switched = false }: { text: ReactNode; link: { href: string; label: string; external: boolean } | null; switched?: boolean } = {
     signed_out: {
       text: <>You are not signed in to {platform} in this browser. Sign in there before you submit.</>,
       link: { href: SIGN_IN_URL[platform], label: `Sign in to ${platform}`, external: true },
@@ -32,6 +33,7 @@ export default function HandleNotice({ problem, platform, signedInAs, expected }
     different: {
       text: <>You are signed in to {platform} as <b>{signedInAs}</b>, but your OCD profile says <b>{expected}</b>. Solves here will not count.</>,
       link: { ...profile, label: 'Fix my profile' },
+      switched: true,
     },
   }[problem];
 
@@ -48,6 +50,15 @@ export default function HandleNotice({ problem, platform, signedInAs, expected }
           >
             {link.label}
           </a>
+        )}
+        {/* The extension only looks again on a new page */}
+        {switched && (
+          <>
+            {' '}or, if you switched accounts,{' '}
+            <button type="button" onClick={() => location.reload()} className="font-semibold underline underline-offset-2 hover:no-underline whitespace-nowrap">
+              reload this page
+            </button>
+          </>
         )}
       </p>
     </div>

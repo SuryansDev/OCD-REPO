@@ -548,7 +548,6 @@ export async function fetchAllUserStats(supabase: any): Promise<any[]> {
 export async function computeUserStats(
   supabase: any,
   u: any,
-  preloadedTasks?: StreakTaskRow[],
   preloadedMaxStreak?: number,
   preloadedCFInfo?: CFInfoResult | null,
   preloadedExistingStats?: any
@@ -708,22 +707,17 @@ export async function computeUserStats(
   }
 
   // ── Complete pending tasks the student has already solved ──
-  const newlyCompleted = await completeSolvedTasks(supabase, u.id, {
+  await completeSolvedTasks(supabase, u.id, {
     Codeforces: cfSolves,
     LeetCode: lcSolves,
     AtCoder: atcoder.solves,
   }).catch((err) => {
     console.error(`[SyncEngine] Could not verify tasks of ${u.id}:`, err);
-    return [];
   });
 
   // ── Streak calculation (IST timezone) ──
-  const justCompleted = new Map(newlyCompleted.map((t) => [t.id, t.completed_at]));
-  const streakTasks = preloadedTasks
-    ? preloadedTasks.map((t) =>
-        justCompleted.has(t.id) ? { ...t, status: 'Completed' as const, completed_at: justCompleted.get(t.id)! } : t
-      )
-    : (await fetchStreakTasks(supabase, [u.id])).get(u.id) || [];
+  // Read only now: a sync takes minutes, and students complete tasks while it runs
+  const streakTasks = (await fetchStreakTasks(supabase, [u.id])).get(u.id) || [];
 
   let existingMax = preloadedMaxStreak;
   let existingLastDate: string | null = preloadedExistingStats?.last_solve_date || null;
@@ -978,7 +972,6 @@ export async function syncSingleUserStats(supabase: any, userId: string) {
   const { statsPayload, issue } = await computeUserStats(
     supabase,
     user,
-    undefined,
     existing?.max_streak || 0,
     null,
     existing
@@ -1037,11 +1030,8 @@ export async function syncLeaderboardRankings(
     await supabase.from('user_stats').delete().in('user_id', invalidIds);
   }
 
-  // Paginated pre-load of existing stats & ALL completed tasks (fixes 1000-row truncation!)
-  const [existingStatsList, tasksByUser] = await Promise.all([
-    fetchAllUserStats(supabase),
-    fetchStreakTasks(supabase),
-  ]);
+  // Paginated pre-load of existing stats (fixes 1000-row truncation!)
+  const existingStatsList = await fetchAllUserStats(supabase);
 
   const existingStatsMap = new Map<string, any>();
   existingStatsList.forEach((s: any) => existingStatsMap.set(s.user_id, s));
@@ -1120,7 +1110,6 @@ export async function syncLeaderboardRankings(
           const { statsPayload, issue } = await computeUserStats(
             supabase,
             u,
-            tasksByUser.get(u.id) || [],
             existing?.max_streak || 0,
             preloadedCFInfo,
             existing

@@ -172,6 +172,7 @@ export async function verifyUserTasks(
   const pending = await fetchPendingTasks(supabase, user.id);
   const cfTasks = pending.filter((t) => t.platform === 'Codeforces');
   const lcTasks = pending.filter((t) => t.platform === 'LeetCode');
+  const atTasks = pending.filter((t) => t.platform === 'AtCoder');
   const solves: Partial<Record<VerifiedPlatform, SolveIndex>> = {};
   const checks: PlatformCheck[] = [];
 
@@ -193,10 +194,16 @@ export async function verifyUserTasks(
       fetchCodeforcesSolves(cfHandle, cfTasks.map((t) => t.problem_slug_or_id))
     ),
     check('LeetCode', lcTasks, lcHandle, () => fetchLeetCodeSolves(lcHandle)),
-    checkAtCoder(supabase, user, pending.filter((t) => t.platform === 'AtCoder')).then((atcoder) => {
-      solves.AtCoder = atcoder.solves;
-      if (atcoder.check) checks.push(atcoder.check);
-    }),
+    checkAtCoder(supabase, user, atTasks)
+      .then((atcoder) => {
+        solves.AtCoder = atcoder.solves;
+        if (atcoder.check) checks.push(atcoder.check);
+      })
+      // It must not cost anybody the solves from the other platforms
+      .catch((err) => {
+        console.error(`[Verify] Could not check AtCoder for ${user.id}:`, err);
+        if (atTasks.length > 0) checks.push({ platform: 'AtCoder', pending: atTasks.length, status: 'unavailable' });
+      }),
   ]);
 
   return { completed: await saveCompleted(supabase, matchSolvedTasks(pending, solves)), checks };

@@ -43,7 +43,10 @@ function getPurifier(): DOMPurify {
       node.setAttribute('rel', 'noopener noreferrer');
     }
     if (node.localName === 'img') {
-      if (!/^https:\/\//i.test(node.getAttribute('src') || '')) node.remove();
+      // Old statements still name http addresses, which this page may not load
+      const src = (node.getAttribute('src') || '').replace(/^http:\/\//i, 'https://');
+      if (/^https:\/\//i.test(src)) node.setAttribute('src', src);
+      else node.remove();
       node.setAttribute('referrerpolicy', 'no-referrer');
       node.setAttribute('loading', 'lazy');
     }

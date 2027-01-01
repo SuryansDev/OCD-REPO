@@ -112,9 +112,9 @@ export function getTaskLink(task: { platform: string; problem_slug_or_id: string
   if (task.platform === 'LeetCode') {
     return `https://leetcode.com/problems/${cleanId}`;
   } else if (task.platform === 'Codeforces') {
-    const match = cleanId.match(/^(\d+)([A-Za-z]\d*)$/);
-    if (match) {
-      return `https://codeforces.com/problemset/problem/${match[1]}/${match[2]}`;
+    const problem = parseJudgeProblem('Codeforces', cleanId);
+    if (problem) {
+      return judgeProblemUrl(problem);
     } else if (cleanId.includes('/')) {
       const parts = cleanId.split('/');
       return `https://codeforces.com/problemset/problem/${parts[0]}/${parts[1]}`;

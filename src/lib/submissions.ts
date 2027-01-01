@@ -121,6 +121,8 @@ async function reportCodeforces(supabase: any, student: Student, report: Submiss
 
   const found = feed.submissions.find((sub) => sub.submissionId === id);
   if (!found) {
+    // Newer than everything there: the data is late, or it was made with another account. Asking again tells which
+    if (feed.status === 'ok' && isNewest()) return answer('waiting', verdict, `Codeforces does not list this submission by ${handle} yet. It will be checked again.`);
     return feed.status === 'unavailable'
       ? answer('waiting', verdict, "Couldn't reach Codeforces just now. Your submission is safe there and will be checked again.")
       : answer('rejected', verdict, notFound('Codeforces', handle));

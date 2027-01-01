@@ -335,7 +335,10 @@ html.dark .ocd-statement .tex-formula {
 
 /* Toasts: clear of the extension's panel on the right, and of the link to the next problem at the top */
 body > [aria-live='polite'].fixed {
+  /* As in solve.module.css: in a small window the panel lies over a part of the page */
+  --panel: max(0px, min(var(--cf-side-editor-width, 0px), 100vw - 340px));
   top: auto;
   bottom: 1.5rem;
-  right: calc(var(--cf-side-editor-width, 0px) + 1rem);
+  right: calc(var(--panel) + 1rem);
+  max-width: min(28rem, calc(100vw - var(--panel) - 2rem));
 }

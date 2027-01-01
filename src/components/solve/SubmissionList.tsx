@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CheckCircle2, Loader2, XCircle } from 'lucide-react';
+import { CheckCircle2, Clock, Loader2, XCircle } from 'lucide-react';
 import type { JudgePlatform } from '@/lib/judge';
 import { cn } from '@/lib/utils';
 import { isAccepted, type TrackedSubmission } from './useSubmissions';
@@ -23,9 +23,11 @@ function reportText({ report, message, completed, verdict }: TrackedSubmission, 
   }
 }
 
-function Verdict({ verdict, label }: { verdict: string; label: string }) {
+function Verdict({ verdict, label, gaveUp }: { verdict: string; label: string; gaveUp: boolean }) {
   const [Icon, look] =
-    verdict === 'pending'
+    verdict === 'pending' && gaveUp
+      ? [Clock, 'text-surface-500 dark:text-surface-400']
+      : verdict === 'pending'
       ? [Loader2, 'text-surface-500 dark:text-surface-400 [&>svg]:animate-spin']
       : isAccepted(verdict)
       ? [CheckCircle2, 'text-emerald-700 dark:text-emerald-400']
@@ -52,7 +54,7 @@ export default function SubmissionList({ submissions, platform }: {
       <ul className="divide-y divide-surface-100 dark:divide-surface-800">
         {shown.map((s) => (
           <li key={s.submissionId} className="row-in flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3.5 py-2">
-            <Verdict verdict={s.verdict} label={s.label} />
+            <Verdict verdict={s.verdict} label={s.label} gaveUp={s.report === 'later'} />
             <span className={cn('text-surface-500 dark:text-surface-400', s.report === 'rejected' && 'text-amber-700 dark:text-amber-400')}>
               {reportText(s, platform)}
             </span>

@@ -82,15 +82,30 @@ describe('a Codeforces submission', () => {
     expect(db.tables.judge_submissions).toEqual([]);
   });
 
-  it('rejects what is not there, and looks twice when it could be new', async () => {
+  it('rejects what is not there, and waits when it could be new', async () => {
     const judges = stubJudges({ cf: [cfRow(12, '1800A', '2026-12-30T09:58:00Z')] });
     const db = database({ tasks: [task(1, 'Codeforces', '1800A')] });
     expect((await reportSubmission(db, me, cf('11'))).status).toBe('rejected');
     expect(judges.calls.cf).toBe(1);
-    expect((await reportSubmission(db, me, cf('13'))).status).toBe('rejected');
+    expect((await reportSubmission(db, me, cf('13'))).status).toBe('waiting');
     expect(judges.calls.cf).toBe(3);
     expect(db.tables.judge_submissions).toEqual([]);
     expect(db.tables.tasks[0].status).toBe('Pending');
+  });
+
+  it('counts once the late data of Codeforces has it', async () => {
+    const judges = stubJudges();
+    const db = database({ tasks: [task(1, 'Codeforces', '1800A')] });
+    expect(await reportSubmission(db, me, cf('12'))).toMatchObject({ status: 'waiting', completed: 0 });
+    judges.cf = [cfRow(12, '1800A', '2026-12-30T09:58:00Z')];
+    expect(await reportSubmission(db, me, cf('12'))).toMatchObject({ status: 'confirmed', completed: 1 });
+  });
+
+  it('asks the judge for the verdict when the extension never saw one', async () => {
+    stubJudges({ cf: [cfRow(12, '1800A', '2026-12-30T09:58:00Z')] });
+    const db = database({ tasks: [task(1, 'Codeforces', '1800A')] });
+    const report = readSubmissionReport(cf('12', '1800A', 'PENDING'))!;
+    expect(await reportSubmission(db, me, report)).toMatchObject({ status: 'confirmed', verdict: 'AC', completed: 1 });
   });
 
   it('rejects a real submission for another problem', async () => {

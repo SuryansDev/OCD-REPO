@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
+import { NEXT_COOKIE, readNextPath } from '@/lib/nextPath';
 
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url);
@@ -56,10 +57,11 @@ export async function GET(request: NextRequest) {
     .eq('id', data.user.id)
     .single();
 
-  let targetPath = '/dashboard';
+  const next = readNextPath(request.cookies.get(NEXT_COOKIE)?.value);
+  let targetPath = next ?? '/dashboard';
 
   if (profile?.role === 'admin') {
-    targetPath = '/admin';
+    targetPath = next ?? '/admin';
   } else if (!profile || !profile.roll_number || !profile.year) {
     targetPath = '/onboarding';
   } else if (profile.approval_status !== 'approved') {
@@ -72,6 +74,8 @@ export async function GET(request: NextRequest) {
   res.cookies.getAll().forEach((cookie) => {
     redirectResponse.cookies.set(cookie.name, cookie.value, cookie);
   });
+
+  redirectResponse.cookies.set(NEXT_COOKIE, '', { path: '/auth/callback', maxAge: 0 });
 
   return redirectResponse;
 }

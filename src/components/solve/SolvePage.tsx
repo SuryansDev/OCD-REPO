@@ -116,6 +116,15 @@ export default function SolvePage({ problem }: { problem: JudgeProblem }) {
   const expected = viewer ? profileHandle(viewer.profile, platform) : null;
   const handleProblem = loaded && viewer && findHandleProblem(loaded.handle, expected);
 
+  // Back from correcting the profile in another tab
+  const waitsForProfile = handleProblem === 'different' || handleProblem === 'no_handle';
+  useEffect(() => {
+    if (!waitsForProfile) return;
+    const onVisible = () => document.visibilityState === 'visible' && reloadViewer();
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [waitsForProfile, reloadViewer]);
+
   // ── What comes next ──
   const nextUp = (() => {
     if (!completed || !viewer) return null;
