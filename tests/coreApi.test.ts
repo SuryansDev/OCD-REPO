@@ -200,6 +200,17 @@ describe('the dashboard', () => {
     expect(body.incomingRequests.map((r: any) => r.mentee_id)).toEqual(['boss', 'ann']);
     expect(body.incomingRequests[0].mentee).not.toHaveProperty('approval_status');
   });
+
+  it("shows a mentor's mentees, without the deactivated ones", async () => {
+    const mentee = (id: number, mentee_id: string) => ({ id, mentor_id: 'mia', mentee_id });
+    const db = open({ mentorships: [mentee(1, 'ann'), mentee(2, 'gone'), mentee(3, 'boss'), mentee(4, 'bob')], mentorship_requests: [] });
+    as(db, 'mia');
+    const { status, body } = await call(getDashboard);
+    expect(status).toBe(200);
+    expect(body.mentees.map((m: any) => m.id)).toEqual(['ann', 'boss', 'bob']);
+    expect(body.mentees[0]).toMatchObject({ full_name: 'ann', email: 'ann@x.in' });
+    expect(body.mentees[0]).not.toHaveProperty('approval_status');
+  });
 });
 
 describe('the leaderboard', () => {

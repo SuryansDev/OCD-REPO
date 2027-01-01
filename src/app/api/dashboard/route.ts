@@ -47,7 +47,7 @@ export async function GET(request: NextRequest) {
       ),
       admin
         .from('mentorships')
-        .select(`mentee:users!mentorships_mentee_id_fkey(${MEMBER_COLUMNS})`)
+        .select(`mentee:users!mentorships_mentee_id_fkey(${MEMBER_COLUMNS}, role, approval_status)`)
         .eq('mentor_id', profile.id)
         .then(unwrap),
       admin

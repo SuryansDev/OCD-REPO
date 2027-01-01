@@ -62,8 +62,11 @@ export function createFakeSupabase(tables: Record<string, Row[]>, { unique = {},
     for (const [, name, other] of Array.from(columns.matchAll(/(\w+):(\w+)\(count\)/g))) {
       joined[name] = [{ count: (tables[other] || []).filter((r) => r.round_id === row.id).length }];
     }
-    for (const [, name, fk] of Array.from(columns.matchAll(/(\w+):users!(\w+)_fkey\(/g))) {
-      joined[name] = (tables.users || []).find((u) => u.id === row[fk.slice(table.length + 1)]) || null;
+    for (const [, name, fk, wanted] of Array.from(columns.matchAll(/(\w+):users!(\w+)_fkey\(([^()]*)\)/g))) {
+      const person = (tables.users || []).find((u) => u.id === row[fk.slice(table.length + 1)]);
+      // Only what was asked for, like the real thing: a forgotten column has to be noticed
+      const names = wanted.split(',').map((c) => c.trim());
+      joined[name] = person ? (names.includes('*') ? person : Object.fromEntries(names.map((c) => [c, person[c] ?? null]))) : null;
     }
     return joined;
   };
